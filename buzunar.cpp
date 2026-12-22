@@ -15,6 +15,7 @@
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Menu_Bar.H>
 #include <FL/Fl_Tooltip.H>
+#include <FL/Fl_Return_Button.H>
 #include <FL/Fl_Table_Row.H>
 #include <FL/Fl_Text_Display.H>
 #include <FL/fl_ask.H>
@@ -152,6 +153,37 @@ static const struct { const char *en, *ro, *ru; } TEXTS[] = {
     {"Jun", "Iun", "Июн"}, {"Jul", "Iul", "Июл"}, {"Aug", "Aug", "Авг"}, {"Sep", "Sep", "Сен"},
     {"Oct", "Oct", "Окт"}, {"Nov", "Noi", "Ноя"}, {"Dec", "Dec", "Дек"},
     // questions and messages
+    {"Re&minders", "&Mementouri", "&Напоминания"},
+    {"Reminders", "Mementouri", "Напомин."},
+    {"Bill Reminders", "Mementouri de plată", "Напоминания о платежах"},
+    {"Record now", "Înregistrează", "Провести"},
+    {"Skip", "Omite", "Пропустить"},
+    {"Status", "Stare", "Состояние"},
+    {"Repeat", "Repetare", "Повтор"},
+    {"Days before", "Zile înainte", "За сколько дней"},
+    {"once", "o dată", "один раз"},
+    {"weekly", "săptămânal", "раз в неделю"},
+    {"monthly", "lunar", "раз в месяц"},
+    {"quarterly", "trimestrial", "раз в квартал"},
+    {"yearly", "anual", "раз в год"},
+    {"Mo", "Lu", "Пн"}, {"Tu", "Ma", "Вт"}, {"We", "Mi", "Ср"}, {"Th", "Jo", "Чт"},
+    {"Fr", "Vi", "Пт"}, {"Sa", "Sâ", "Сб"}, {"Su", "Du", "Вс"},
+    {"Today", "Astăzi", "Сегодня"},
+    {"Overdue: ", "Întârziat: ", "Просрочено: "},
+    {"In ", "Peste ", "Через "},
+    {" d.", " z.", " дн."},
+    {"Due now or soon: ", "Scadente acum sau curând: ", "Сейчас или скоро: "},
+    {"Next 30 days:", "Următoarele 30 de zile:", "Следующие 30 дней:"},
+    {"Payments: ", "Plăți: ", "Расходы: "},
+    {"Income: ", "Venituri: ", "Доходы: "},
+    {"Skip without recording: ", "Omiteți fără înregistrare: ", "Пропустить без записи: "},
+    {"Delete reminder: ", "Ștergeți mementoul: ", "Удалить напоминание: "},
+    {"Select a reminder first.", "Selectați mai întâi un memento.", "Сначала выберите напоминание."},
+    {"The amount must be more than zero.", "Suma trebuie să fie mai mare decât zero.",
+     "Сумма должна быть больше нуля."},
+    {"Days before must be a number from 0 to 365.", "Zile înainte: introduceți un număr de la 0 la 365.",
+     "За сколько дней: введите число от 0 до 365."},
+    {"unknown repeat: ", "repetare necunoscută: ", "неизвестный повтор: "},
     {"Delete ", "Ștergeți: ", "Удалить: "},
     {"Delete account ", "Ștergeți contul ", "Удалить счёт "},
     {"Delete category ", "Ștergeți categoria ", "Удалить категорию "},
@@ -178,8 +210,8 @@ static const struct { const char *en, *ro, *ru; } TEXTS[] = {
     {"Enter an account name.", "Introduceți numele contului.", "Введите название счёта."},
     {"That account already exists.", "Acest cont există deja.", "Такой счёт уже есть."},
     {"You need at least one account.", "Este necesar cel puțin un cont.", "Нужен хотя бы один счёт."},
-    {"This account has transactions, so it cannot be deleted.",
-     "Contul are tranzacții, deci nu poate fi șters.", "На счёте есть операции, его нельзя удалить."},
+    {"This account is in use, so it cannot be deleted.",
+     "Contul este folosit, deci nu poate fi șters.", "Счёт используется, его нельзя удалить."},
     {"This category is in use, so it cannot be deleted.",
      "Categoria este folosită, deci nu poate fi ștearsă.", "Категория используется, её нельзя удалить."},
     {"Enter a name and a budget of zero or more.",
@@ -237,9 +269,6 @@ static const char *T(const char *en) {
     if (lang != EN)
         for (auto &t : TEXTS)
             if (!strcmp(t.en, en)) return lang == RO ? t.ro : t.ru;
-#ifdef CHECK_TR
-    if (lang != EN && *en) fprintf(stderr, "UNTRANSLATED [%s]\n", en);
-#endif
     return en;
 }
 
@@ -348,6 +377,21 @@ static tm now() {
 static int this_year() { return now().tm_year + 1900; }
 static string today() { tm t = now(); return ymd(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday); }
 
+// Days since 1970-01-01, and back.
+static long day_number(const string &d) {
+    tm t = {};
+    t.tm_year = atoi(d.c_str()) - 1900;
+    t.tm_mon = atoi(d.c_str() + 5) - 1;
+    t.tm_mday = atoi(d.c_str() + 8);
+    time_t v = timegm(&t);
+    return long(v >= 0 ? v / 86400 : -((-v + 86399) / 86400));
+}
+static string date_from(long n) {
+    time_t v = (time_t)n * 86400;
+    tm t = *gmtime(&v);
+    return ymd(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+}
+
 static const char *MONTHS[] = {"January", "February", "March", "April", "May", "June", "July",
                                "August", "September", "October", "November", "December"};
 
@@ -386,6 +430,36 @@ struct Txn {
     bool cleared = false;
     string memo, address;
 };
+static const char *const REPEATS[] = {"once", "weekly", "monthly", "quarterly", "yearly"};
+struct Reminder {
+    int id = 0;
+    string date, repeat;       // next due date
+    int day = 0;               // wanted day of the month: a bill on the 31st is due on Feb 28
+    string account, payee, category;
+    Cents amount = 0;
+    string memo;
+    int notice = 3;            // days before the date when it starts to show as due
+
+    string next(const string &d) const {
+        if (repeat == "once") return "";
+        string n;
+        if (repeat == "weekly") n = date_from(day_number(d) + 7);
+        else {
+            int k = atoi(d.c_str()) * 12 + atoi(d.c_str() + 5) - 1 +
+                    (repeat == "monthly" ? 1 : repeat == "quarterly" ? 3 : 12);
+            n = ymd(k / 12, k % 12 + 1, std::min(day, month_days(k / 12, k % 12 + 1)));
+        }
+        return n.size() == 10 ? n : "";      // stop after the year 9999
+    }
+    template <class F> void each(const string &last, F f) const {
+        for (string d = date; !d.empty() && d <= last; d = next(d)) f(d);
+    }
+};
+static int parse_notice(const string &s) {
+    if (s.empty() || s.size() > 3 || s.find_first_not_of("0123456789") != string::npos || atoi(s.c_str()) > 365)
+        throw Error(T("Days before must be a number from 0 to 365."));
+    return atoi(s.c_str());
+}
 struct Account { string name; Cents opening; };
 struct Category { string name, kind; Cents budget; };
 typedef std::map<string, Cents> Totals;
@@ -395,6 +469,8 @@ static const vector<string> HEADER = {
     "# ACCOUNT  | name | opening balance",
     "# CATEGORY | name | income, expense or transfer | monthly budget",
     "# TXN | date | account | number | payee | category | amount | cleared | memo | address",
+    "# REMINDER | next date | repeat | account | payee | category | amount | days before | memo",
+    "# repeat: once, weekly, monthly, quarterly or yearly. 'monthly 31' means the last day of short months.",
     "# Money out is negative. Inside a field: \\| is a pipe, \\n a new line, \\\\ a backslash."};
 
 struct Ledger {
@@ -402,6 +478,7 @@ struct Ledger {
     vector<Account> accounts;
     vector<Category> categories;
     vector<Txn> txns;
+    vector<Reminder> reminders;
     vector<string> comments;
     string stamp;
 
@@ -425,6 +502,11 @@ struct Ledger {
     }
     Txn *txn(int id) {
         for (auto &t : txns) if (t.id == id) return &t;
+        return nullptr;
+    }
+
+    Reminder *reminder(int id) {
+        for (auto &r : reminders) if (r.id == id) return &r;
         return nullptr;
     }
 
@@ -468,6 +550,29 @@ struct Ledger {
                     if (!p[7].empty() && p[7] != "R") throw Error(T("cleared must be R or empty"));
                     txns.push_back({next_id(), parse_date(p[1]), p[2], p[3], p[4], p[5],
                                     parse_money(p[6]), p[7] == "R", p[8], p[9]});
+                } else if (p[0] == "REMINDER" && p.size() == 9) {
+                    Reminder r;
+                    r.id = next_id();
+                    r.date = parse_date(p[1]);
+                    r.day = atoi(r.date.c_str() + 8);
+                    std::istringstream in(p[2]);
+                    string rest;
+                    int day;
+                    in >> r.repeat;
+                    if (std::find(std::begin(REPEATS), std::end(REPEATS), r.repeat) == std::end(REPEATS))
+                        throw Error(T("unknown repeat: ") + p[2]);
+                    if (in >> rest) {
+                        day = atoi(rest.c_str());
+                        if (day < r.day || day > 31) throw Error(T("unknown repeat: ") + p[2]);
+                        r.day = day;
+                    }
+                    r.account = p[3];
+                    r.payee = p[4];
+                    r.category = p[5];
+                    r.amount = parse_money(p[6]);
+                    r.notice = parse_notice(p[7]);
+                    r.memo = p[8];
+                    reminders.push_back(r);
                 } else throw Error(T("unknown record or wrong number of fields"));
             } catch (const Error &e) {
                 throw Error(path + T("\nLine ") + std::to_string(no) + ": " + e.what());
@@ -481,10 +586,18 @@ struct Ledger {
             if (!t.category.empty() && !category(t.category))
                 categories.push_back({t.category, t.amount > 0 ? "income" : "expense", 0});
         }
+        for (auto &r : reminders) {
+            if (!account(r.account))
+                throw Error(path + "\nREMINDER " + r.date + " " + r.payee + T("\nUnknown account: ") + r.account);
+            if (!r.category.empty() && !category(r.category))
+                categories.push_back({r.category, r.amount > 0 ? "income" : "expense", 0});
+        }
         sort();
     }
 
     void sort() {
+        std::stable_sort(reminders.begin(), reminders.end(),
+                         [](const Reminder &a, const Reminder &b) { return a.date < b.date; });
         std::stable_sort(txns.begin(), txns.end(),
                          [](const Txn &a, const Txn &b) { return a.date < b.date; });
     }
@@ -507,6 +620,13 @@ struct Ledger {
               << escape(t.payee) << " | " << escape(t.category) << " | " << money(t.amount, FOR_FILE)
               << " | " << (t.cleared ? "R" : "") << " | " << escape(t.memo) << " | "
               << escape(t.address) << '\n';
+        if (!reminders.empty()) o << '\n';
+        for (auto &r : reminders) {
+            o << "REMINDER | " << r.date << " | " << r.repeat;
+            if (r.repeat != "once" && r.repeat != "weekly" && r.day != atoi(r.date.c_str() + 8)) o << ' ' << r.day;
+            o << " | " << escape(r.account) << " | " << escape(r.payee) << " | " << escape(r.category)
+              << " | " << money(r.amount, FOR_FILE) << " | " << r.notice << " | " << escape(r.memo) << '\n';
+        }
         string data = o.str();
 
         // Write a temporary file first, so a crash cannot damage the ledger.
@@ -579,7 +699,7 @@ static Fl_Box *status;
 
 static void refresh_all();
 static void bring_to_front(Child *c);
-enum { ACCOUNTS, REGISTER, RECONCILE, BUDGET, REPORT, GRAPH, NWIN };
+enum { ACCOUNTS, REGISTER, REMINDERS, RECONCILE, BUDGET, REPORT, GRAPH, NWIN };
 static void open_window(int which);
 static void layout_icons();
 static void activate_next();
@@ -660,7 +780,7 @@ struct Choice : Fl_Choice {
 struct Column { const char *title; int width; Fl_Align align; };
 
 struct Table : Fl_Table_Row {
-    struct Row { vector<string> cells; int id = 0; Fl_Color color = FL_BLACK; };
+    struct Row { vector<string> cells; int id = 0; Fl_Color color = FL_BLACK; bool bold = false; };
     vector<Column> columns;
     vector<Row> data;
     int flex, selected = -1;
@@ -705,6 +825,10 @@ struct Table : Fl_Table_Row {
         if (to_end && selected < 0 && !data.empty()) row_position((int)data.size() - 1);
         redraw();
     }
+    void pick_id(int id) {
+        for (int i = 0; i < (int)data.size(); i++)
+            if (data[i].id == id) { selected = i; select_all_rows(0); select_row(i); redraw(); }
+    }
     void unselect() { selected = -1; select_all_rows(0); redraw(); }
     void draw_cell(TableContext c, int R, int C, int X, int Y, int W, int H) override {
         if (c == CONTEXT_COL_HEADER) {
@@ -721,7 +845,7 @@ struct Table : Fl_Table_Row {
             fl_rectf(X, Y, W, H);
             fl_color(fl_rgb_color(192, 192, 192));
             fl_line(X + W - 1, Y, X + W - 1, Y + H);
-            fl_font(FL_HELVETICA, FL_NORMAL_SIZE);
+            fl_font(data[R].bold ? FL_HELVETICA_BOLD : FL_HELVETICA, FL_NORMAL_SIZE);
             fl_color(sel ? FL_WHITE : data[R].color);
             if (C < (int)data[R].cells.size())
                 fl_draw(data[R].cells[C].c_str(), X + 4, Y, W - 8, H, columns[C].align, nullptr, 0);
@@ -802,7 +926,6 @@ struct Child : Fl_Double_Window {
         if (maximized) resize(0, 0, std::max(w0, desk->w()), std::max(h0, desk->h()));
         else resize(nx, ny, nw, nh);
     }
-    ~Child() { Fl::remove_timeout(menu_timer, this); }
     void close() { hide(); minimized = false; activate_next(); }
     void minimize() { hide(); minimized = true; layout_icons(); activate_next(); }
 
@@ -819,11 +942,9 @@ struct Child : Fl_Double_Window {
         const Fl_Color grey = fl_rgb_color(192, 192, 192), dark = fl_rgb_color(128, 128, 128);
         int X = button_x(b), Y = 4;
         bool down = pressed == b && inside;
-        fl_color(grey);
+        fl_color(b == CONTROL && down ? FL_BLACK : grey);
         fl_rectf(X, Y, 18, 18);
         if (b == CONTROL) {              // flat box with a small white bar and its shadow
-            fl_color(down ? FL_BLACK : grey);
-            fl_rectf(X, Y, 18, 18);
             fl_color(dark);
             fl_rectf(X + 6, Y + 8, 8, 3);
             fl_color(down ? FL_WHITE : FL_BLACK);
@@ -855,23 +976,6 @@ struct Child : Fl_Double_Window {
         else { up(3); dn(10); }
     }
 
-    // One click on the control box opens this menu, a double click closes the window.
-    static void menu_timer(void *p) { ((Child *)p)->control_menu(); }
-    void control_menu() {
-        Fl_Menu_Item m[] = {{T("Restore"), 0, 0, 0, maximized ? 0 : FL_MENU_INACTIVE},
-                            {T("Minimize"), 0, 0, 0},
-                            {T("Maximize"), 0, 0, 0, FL_MENU_DIVIDER | (maximized ? FL_MENU_INACTIVE : 0)},
-                            {T("Close"), 0, 0, 0}, {0}};
-        // popup() wants a position relative to the window of the last event
-        int X = x_root() + 4 - (Fl::event_x_root() - Fl::event_x());
-        int Y = y_root() + 23 - (Fl::event_y_root() - Fl::event_y());
-        const Fl_Menu_Item *i = m->popup(X, Y);
-        if (!i) return;
-        if (i == m + 1) minimize();
-        else if (i == m + 3) close();
-        else maximize();
-    }
-
     void draw() override {
         Fl_Double_Window::draw();
         fl_color(FL_BLACK);
@@ -891,8 +995,6 @@ struct Child : Fl_Double_Window {
             int ex = Fl::event_x(), ey = Fl::event_y();
             pressed = NONE;
             if (int b = button_at(ex, ey)) {
-                Fl::remove_timeout(menu_timer, this);
-                if (b == CONTROL && Fl::event_clicks()) { Fl::event_clicks(0); mode = 0; close(); return 1; }
                 pressed = b;
                 inside = true;
                 mode = 3;
@@ -913,7 +1015,7 @@ struct Child : Fl_Double_Window {
             if (Fl::event_y() >= 24) return r;
             if (Fl::belowmouse() != this) Fl::belowmouse(this);
             int b = button_at(Fl::event_x(), Fl::event_y());
-            const char *tip = b == CONTROL ? nullptr : b == MINIMIZE ? T("Minimize")
+            const char *tip = b == CONTROL ? T("Close") : b == MINIMIZE ? T("Minimize")
                               : b == MAXIMIZE ? T(maximized ? "Restore" : "Maximize") : nullptr;
             Fl_Tooltip::enter_area(this, button_x(b ? b : CONTROL), 4, 18, 18, tip);
             return 1;
@@ -927,7 +1029,7 @@ struct Child : Fl_Double_Window {
             int b = inside ? pressed : NONE;
             mode = pressed = 0;
             redraw();
-            if (b == CONTROL) Fl::add_timeout(0.3, menu_timer, this);
+            if (b == CONTROL) close();
             else if (b == MINIMIZE) minimize();
             else if (b == MAXIMIZE) maximize();
             return 1;
@@ -952,8 +1054,9 @@ static void bring_to_front(Child *c) {
     for (auto w : wins) if (w) w->redraw();
 }
 
-static bool has_account_txns(const string &n) {
+static bool account_in_use(const string &n) {
     for (auto &t : led.txns) if (t.account == n) return true;
+    for (auto &r : led.reminders) if (r.account == n) return true;
     return false;
 }
 
@@ -1134,13 +1237,14 @@ struct Accounts : Child {
         commit([&] {
             *led.account(old) = {n, o};
             for (auto &t : led.txns) if (t.account == old) t.account = n;
+            for (auto &r : led.reminders) if (r.account == old) r.account = n;
             if (cur_acct == old) cur_acct = n;
         });
     }
     void erase() {
         string n = chosen().name;
         if (led.accounts.size() == 1) throw Error(T("You need at least one account."));
-        if (has_account_txns(n)) throw Error(T("This account has transactions, so it cannot be deleted."));
+        if (account_in_use(n)) throw Error(T("This account is in use, so it cannot be deleted."));
         if (!confirm(T("Delete account ") + n + "?")) return;
         commit([&] {
             led.accounts.erase(std::find_if(led.accounts.begin(), led.accounts.end(),
@@ -1231,6 +1335,8 @@ struct Budget : Child {
         if (!led.category(n)) throw Error(T("Select a category first."));
         for (auto &t : led.txns)
             if (t.category == n) throw Error(T("This category is in use, so it cannot be deleted."));
+        for (auto &r : led.reminders)
+            if (r.category == n) throw Error(T("This category is in use, so it cannot be deleted."));
         if (confirm(T("Delete category ") + n + "?"))
             commit([&] {
                 led.categories.erase(std::find_if(led.categories.begin(), led.categories.end(),
@@ -1464,6 +1570,307 @@ struct Reconcile : Child {
     }
 };
 
+// ---------------------------------------------------------------- reminders
+struct Calendar : Fl_Widget {
+    int year = this_year(), month = now().tm_mon + 1;
+    std::function<void(const string &)> pick;
+    std::function<string()> selected;      // the date in the form below
+    Calendar(int x, int y, int w, int h) : Fl_Widget(x, y, w, h) {}
+    int first() const {     // column of day 1; weeks start on Monday
+        return int((day_number(ymd(year, month, 1)) + 3) % 7);
+    }
+    void draw() override {
+        static const char *days[] = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
+        bool out[32] = {}, in[32] = {};
+        string start = ymd(year, month, 1), stop = ymd(year, month, month_days(year, month));
+        for (auto &r : led.reminders)
+            r.each(stop, [&](const string &d) {
+                if (d >= start) (r.amount < 0 ? out : in)[atoi(d.c_str() + 8)] = true;
+            });
+        fl_draw_box(FL_DOWN_BOX, x(), y(), w(), h(), FL_WHITE);
+        int cw = (w() - 4) / 7, ch = (h() - 24) / 6;
+        fl_font(FL_HELVETICA_BOLD, 12);
+        fl_color(FL_BLACK);
+        for (int i = 0; i < 7; i++) fl_draw(T(days[i]), x() + 2 + i * cw, y() + 2, cw, 18, FL_ALIGN_CENTER);
+        fl_font(FL_HELVETICA, 12);
+        string t = today(), chosen = selected();
+        for (int d = 1; d <= month_days(year, month); d++) {
+            int c = first() + d - 1, X = x() + 2 + c % 7 * cw, Y = y() + 20 + c / 7 * ch;
+            bool is_today = ymd(year, month, d) == t, sel = ymd(year, month, d) == chosen;
+            if (is_today || sel) {
+                fl_color(is_today ? FL_YELLOW : NAVY);
+                fl_rectf(X + 1, Y + 1, cw - 2, ch - 2);
+                fl_color(sel ? NAVY : FL_BLACK);
+                if (sel) fl_rectf(X + 3, Y + 3, cw - 6, ch - 6);
+                else fl_rect(X + 1, Y + 1, cw - 2, ch - 2);
+            }
+            if (sel && (out[d] || in[d])) {      // light strip, so the marks stay readable
+                fl_color(FL_WHITE);
+                fl_rectf(X + 5, Y + ch - 13, cw - 10, 10);
+            }
+            fl_color(sel ? FL_WHITE : FL_BLACK);
+            fl_draw(std::to_string(d).c_str(), X, Y + 2, cw, 16, FL_ALIGN_CENTER);
+            if (out[d]) { fl_color(RED); fl_rectf(X + (in[d] ? cw / 2 - 9 : cw / 2 - 4), Y + ch - 11, 8, 6); }
+            if (in[d]) { fl_color(GREEN); fl_rectf(X + (out[d] ? cw / 2 + 1 : cw / 2 - 4), Y + ch - 11, 8, 6); }
+        }
+    }
+    int handle(int e) override {
+        if (e != FL_PUSH) return Fl_Widget::handle(e);
+        int cw = (w() - 4) / 7, ch = (h() - 24) / 6;
+        int c = (Fl::event_x() - x() - 2) / cw, r = (Fl::event_y() - y() - 20) / ch;
+        int d = r * 7 + c - first() + 1;
+        if (Fl::event_y() >= y() + 20 && c >= 0 && c < 7 && d >= 1 && d <= month_days(year, month) && pick)
+            pick(ymd(year, month, d));
+        return 1;
+    }
+};
+
+// Asks for the real date and amount, because many bills change every month.
+static bool ask_payment(const Reminder &r, string &date, Cents &amount) {
+    Fl_Group::current(nullptr);
+    Fl_Double_Window win(380, 176, "Buzunar");
+    Fl_Box who(12, 10, 356, 24);
+    who.copy_label(lbl(r.payee).c_str());
+    who.labelfont(FL_HELVETICA_BOLD);
+    who.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+    Fl_Input d(150, 44, 130, 24, T("Date")), a(150, 78, 130, 24, T(r.amount < 0 ? "Payment (out)" : "Deposit (in)"));
+    d.value(std::min(r.date, today()).c_str());
+    a.value(money(std::abs(r.amount), FOR_EDIT).c_str());
+    Fl_Return_Button ok(130, 130, 130, 28, T("Record now"));
+    Fl_Button cancel(270, 130, 98, 28, T("Cancel"));
+    win.end();
+    bool done = false;
+    on(&cancel, [&] { win.hide(); });
+    on(&ok, [&] {
+        date = parse_date(d.value());
+        Cents v = parse_money(a.value());
+        if (v <= 0) throw Error(T("The amount must be more than zero."));
+        amount = r.amount < 0 ? -v : v;
+        done = true;
+        win.hide();
+    });
+    win.position(root->x() + (root->w() - win.w()) / 2, root->y() + (root->h() - win.h()) / 2);
+    win.set_modal();
+    win.show();
+    a.take_focus();
+    while (win.shown()) Fl::wait();
+    return done;
+}
+
+struct Reminders : Child {
+    Table *table;
+    Calendar *cal;
+    Fl_Box *head, *month, *next, *pay, *get;
+    Fl_Input *date, *payee, *out, *in, *memo, *notice;
+    Choice *repeat, *account, *cat;
+    Fl_Button *save_button;
+    int editing = 0;
+
+    Reminders() : Child("Bill Reminders", 900, 540) {
+        head = text(12, 34, 330, 28, "", GROW_X, FL_ALIGN_LEFT, true);
+        button(350, 35, 130, "Record now", [this] { pay_now(); }, MOVE_X);
+        button(488, 35, 110, "Skip", [this] { skip(); }, MOVE_X);
+        table = put(new Table(12, 70, 586, 330, {{"Date", 86, FL_ALIGN_LEFT},
+            {"Status", 138, FL_ALIGN_LEFT}, {"Payee", 150, FL_ALIGN_LEFT},
+            {"Repeat", 92, FL_ALIGN_LEFT}, {"Amount", 96, FL_ALIGN_RIGHT}}, 2), GROW_X | GROW_Y);
+        table->click = [this](int r) { edit(table->data[r].id); };
+        table->twice = [this](int r) { edit(table->data[r].id); pay_now(); };
+        button(610, 35, 30, "@<", [this] { step(-1); }, MOVE_X);
+        month = text(644, 35, 208, 26, "", MOVE_X, FL_ALIGN_CENTER, true);
+        button(856, 35, 30, "@>", [this] { step(1); }, MOVE_X);
+        cal = put(new Calendar(610, 70, 277, 252), MOVE_X);
+        cal->selected = [this] { return trim(date->value()); };
+        cal->pick = [this](const string &d) {
+            for (auto &r : led.reminders)
+                if (r.date == d) { table->pick_id(r.id); return edit(r.id); }
+            clear_form();
+            date->value(d.c_str());
+            redraw();
+        };
+        next = text(610, 328, 277, 22, "Next 30 days:", MOVE_X, FL_ALIGN_LEFT, true);
+        pay = text(610, 350, 277, 22, "", MOVE_X);
+        pay->labelcolor(RED);
+        get = text(610, 372, 277, 22, "", MOVE_X);
+        get->labelcolor(GREEN);
+
+        const int A = FL_ALIGN_TOP_LEFT;
+        date = input(12, 428, 96, "Date", MOVE_Y, A);
+        date->when(FL_WHEN_CHANGED);
+        on(date, [this] { redraw(); });
+        repeat = put(new Choice(116, 428, 120, 24, T("Repeat")), MOVE_Y);
+        repeat->align(A);
+        vector<string> names;
+        for (auto k : REPEATS) names.push_back(T(k));
+        repeat->set(names);
+        payee = input(244, 428, 380, "Payee", MOVE_Y | GROW_X, A);
+        out = input(632, 428, 124, "Payment (out)", MOVE_Y | MOVE_X, A);
+        in = input(764, 428, 124, "Deposit (in)", MOVE_Y | MOVE_X, A);
+        account = put(new Choice(12, 484, 140, 24, T("Account")), MOVE_Y);
+        account->align(A);
+        cat = put(new Choice(160, 484, 140, 24, T("Category")), MOVE_Y);
+        cat->align(A);
+        memo = input(308, 484, 170, "Memo", MOVE_Y | GROW_X, A);
+        notice = input(486, 484, 100, "Days before", MOVE_Y | MOVE_X, A);
+        save_button = button(600, 483, 92, "Add", [this] { save(); }, MOVE_Y | MOVE_X);
+        button(698, 483, 92, "New", [this] { clear_form(); }, MOVE_Y | MOVE_X);
+        button(796, 483, 92, "Delete", [this] { erase(); }, MOVE_Y | MOVE_X);
+        end();
+        fill_choices();
+        clear_form();
+    }
+    void step(int n) {
+        int k = cal->year * 12 + cal->month - 1 + n;
+        if (k < 12 || k >= 9999 * 12) return;
+        cal->year = k / 12;
+        cal->month = k % 12 + 1;
+        refresh();
+    }
+    void fill_choices() {
+        vector<string> n;
+        for (auto &a : led.accounts) n.push_back(a.name);
+        account->set(n);
+        cat->set(category_names());
+    }
+    static string status_text(long days) {
+        if (days < 0) return T("Overdue: ") + std::to_string(-days) + T(" d.");
+        if (days == 0) return T("Today");
+        return T("In ") + std::to_string(days) + T(" d.");
+    }
+    void refresh() override {
+        fill_choices();
+        if (editing && !led.reminder(editing)) clear_form();
+        long t = day_number(today());
+        string limit = date_from(t + 30);
+        Cents paid = 0, got = 0;
+        int due = 0;
+        vector<Table::Row> rows;
+        for (auto &r : led.reminders) {
+            long days = day_number(r.date) - t;
+            Table::Row row;
+            row.id = r.id;
+            row.cells = {r.date, status_text(days), r.payee, T(r.repeat.c_str()), money(r.amount)};
+            row.color = days < 0 ? RED : days <= r.notice ? NAVY : FL_BLACK;
+            row.bold = days <= r.notice;
+            if (row.bold) due++;
+            rows.push_back(row);
+            r.each(limit, [&](const string &) { (r.amount < 0 ? paid : got) += r.amount; });
+        }
+        table->set(rows);
+        head->copy_label((T("Due now or soon: ") + std::to_string(due)).c_str());
+        month->copy_label((string(T(MONTHS[cal->month - 1])) + " " + std::to_string(cal->year)).c_str());
+        pay->copy_label((T("Payments: ") + money(-paid)).c_str());
+        get->copy_label((T("Income: ") + money(got)).c_str());
+        redraw();
+    }
+    void clear_form() {
+        editing = 0;
+        for (auto i : {payee, out, in, memo}) i->value("");
+        date->value(today().c_str());
+        notice->value("3");
+        repeat->pick(T("monthly"));
+        account->pick(cur_acct);
+        cat->pick("");
+        save_button->label(T("Add"));
+        table->unselect();
+        redraw();
+    }
+    void edit(int id) {
+        Reminder *r = led.reminder(id);
+        if (!r) return;
+        editing = id;
+        date->value(r->date.c_str());
+        cal->year = atoi(r->date.c_str());
+        cal->month = atoi(r->date.c_str() + 5);
+        payee->value(r->payee.c_str());
+        memo->value(r->memo.c_str());
+        notice->value(std::to_string(r->notice).c_str());
+        out->value(r->amount < 0 ? money(-r->amount, FOR_EDIT).c_str() : "");
+        in->value(r->amount >= 0 ? money(r->amount, FOR_EDIT).c_str() : "");
+        repeat->pick(T(r->repeat.c_str()));
+        account->pick(r->account);
+        cat->pick(r->category);
+        save_button->label(T("Update"));
+        refresh();      // shows the month of this reminder
+    }
+    void save() {
+        Reminder r;
+        if (editing) r = *led.reminder(editing);
+        string d = parse_date(date->value()), k = REPEATS[std::max(0, repeat->value())];
+        if (!editing || d != r.date || k != r.repeat) r.day = atoi(d.c_str() + 8);
+        r.date = d;
+        r.repeat = k;
+        Cents o = parse_money(out->value()), i = parse_money(in->value());
+        if (o < 0 || i < 0 || !o == !i)
+            throw Error(T("Enter one positive amount: a payment or a deposit."));
+        r.amount = i - o;
+        r.payee = trim(payee->value());
+        if (r.payee.empty()) throw Error(T("Enter a payee."));
+        r.account = account->get();
+        r.category = cat->get();
+        r.memo = trim(memo->value());
+        r.notice = parse_notice(trim(notice->value()));
+        bool ok = commit([&] {
+            if (editing) *led.reminder(editing) = r;
+            else { r.id = Ledger::next_id(); led.reminders.push_back(r); }
+        });
+        if (ok) clear_form();
+    }
+    Reminder chosen() {
+        Reminder *r = editing ? led.reminder(editing) : nullptr;
+        if (!r) throw Error(T("Select a reminder first."));
+        return *r;
+    }
+    // Move to the next date, or remove a reminder that happens once.
+    static void advance(int id) {
+        Reminder *r = led.reminder(id);
+        string d = r->next(r->date);
+        if (d.empty()) remove(id);
+        else r->date = d;
+    }
+    static void remove(int id) {
+        led.reminders.erase(std::find_if(led.reminders.begin(), led.reminders.end(),
+                                         [id](const Reminder &r) { return r.id == id; }));
+    }
+    void pay_now() {
+        Reminder r = chosen();
+        Txn t;
+        if (!ask_payment(r, t.date, t.amount)) return;
+        t.id = Ledger::next_id();
+        t.account = r.account;
+        t.payee = r.payee;
+        t.category = r.category;
+        t.memo = r.memo;
+        if (commit([&] { led.txns.push_back(t); advance(r.id); })) clear_form();
+    }
+    void skip() {
+        Reminder r = chosen();
+        if (confirm(T("Skip without recording: ") + r.date + " " + r.payee + "?"))
+            if (commit([&] { advance(r.id); })) clear_form();
+    }
+    void erase() {
+        Reminder r = chosen();
+        if (confirm(T("Delete reminder: ") + r.payee + "?"))
+            commit([&] { remove(r.id); });
+    }
+};
+
+// Opens the Reminders window when something is due: at start, after opening
+// another file, and when a new day begins while the program is running.
+static void show_due() {
+    long t = day_number(today());
+    for (auto &r : led.reminders)
+        if (day_number(r.date) - t <= r.notice) return open_window(REMINDERS);
+}
+static void day_timer(void *) {
+    static string last = today();
+    if (today() != last) {
+        last = today();
+        refresh_all();
+        if (!Fl::modal()) show_due();
+    }
+    Fl::repeat_timeout(60, day_timer);
+}
+
 // -------------------------------------------------------------- main window
 struct Desk : Fl_Window {
     Desk(int x, int y, int w, int h) : Fl_Window(x, y, w, h) {
@@ -1487,6 +1894,7 @@ static void open_window(int which) {
         switch (which) {
             case ACCOUNTS: c = new Accounts; break;
             case REGISTER: c = new Register; break;
+            case REMINDERS: c = new Reminders; break;
             case RECONCILE: c = new Reconcile; break;
             case BUDGET: c = new Budget; break;
             case REPORT: c = new Report; break;
@@ -1525,6 +1933,12 @@ static void draw_icon(int icon, int X, int Y) {
         case ACCOUNTS: rect(X + 2, Y + 4, 28, 20, gold); rect(X + 2, Y + 8, 28, 5, fl_rgb_color(128, 96, 0)); break;
         case REGISTER: rect(X + 4, Y + 1, 24, 27, FL_WHITE);
             for (int i = 6; i < 26; i += 5) line(8, i, 24, i, NAVY);
+            break;
+        case REMINDERS: rect(X + 3, Y + 3, 26, 24, FL_WHITE); rect(X + 3, Y + 3, 26, 7, RED);
+            for (int i = 0; i < 9; i++) {
+                fl_color(i == 4 ? RED : FL_BLACK);
+                fl_rectf(X + 8 + i % 3 * 7, Y + 13 + i / 3 * 5, 3, 2);
+            }
             break;
         case RECONCILE: rect(X + 5, Y + 3, 23, 23, FL_WHITE); line(10, 15, 15, 21, GREEN); line(15, 21, 24, 8, GREEN); break;
         case BUDGET: fl_color(fl_rgb_color(64, 160, 224)); fl_pie(X + 3, Y + 1, 26, 26, 90, 330);
@@ -1620,7 +2034,7 @@ static void run_menu(Fl_Widget *, void *p) {
     try {
         if (n == 100) {
             string f = choose_file(T("Open a ledger, or type a new name"), "*.txt", led.path);
-            if (!f.empty()) switch_to(f);
+            if (!f.empty()) { switch_to(f); show_due(); }
         } else if (n == 101) {
             if (!fs::exists(led.path)) throw Error(T("The data file no longer exists."));
             switch_to(led.path);
@@ -1661,6 +2075,7 @@ static Fl_Menu_Item MENU[] = {
         {"E&xit", FL_CTRL + 'q', CMD(103)}, {0},
     {"&Activities", 0, 0, 0, FL_SUBMENU},
         {"&Register", FL_CTRL + 'r', CMD(REGISTER)},
+        {"Re&minders", FL_CTRL + 'm', CMD(REMINDERS)},
         {"Re&concile", 0, CMD(RECONCILE)}, {0},
     {"&Lists", 0, 0, 0, FL_SUBMENU},
         {"&Accounts", 0, CMD(ACCOUNTS)},
@@ -1679,7 +2094,7 @@ static Fl_Menu_Item MENU[] = {
         {"&About", 0, CMD(120)}, {0},
     {0}};
 
-static const char *TOOLS[] = {"Accounts", "Register", "Reconcile", "Budget", "Report", "Graph"};
+static const char *TOOLS[] = {"Accounts", "Register", "Reminders", "Reconcile", "Budget", "Report", "Graph"};
 static ToolButton *tool_buttons[NWIN];
 
 static void apply_labels() {
@@ -1782,5 +2197,7 @@ int main(int argc, char **argv) {
     refresh_all();
     root->show();
     open_window(REGISTER);
+    show_due();
+    Fl::add_timeout(60, day_timer);
     return Fl::run();
 }
