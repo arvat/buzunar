@@ -15,6 +15,7 @@
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Menu_Bar.H>
 #include <FL/Fl_Tooltip.H>
+#include <FL/Fl_RGB_Image.H>
 #include <FL/Fl_Return_Button.H>
 #include <FL/Fl_Table_Row.H>
 #include <FL/Fl_Text_Display.H>
@@ -69,6 +70,7 @@ static const struct { const char *en, *ro, *ru; } TEXTS[] = {
     {"&Window", "F&ereastră", "&Окно"},
     {"&Cascade", "&Cascadă", "&Каскадом"},
     {"Close &all", "Închide &toate", "&Закрыть все"},
+    {"Loo&k", "As&pect", "&Вид"},
     {"Lan&guage", "Li&mbă", "&Язык"},
     {"&Help", "Aj&utor", "&Справка"},
     {"&About", "&Despre", "&О программе"},
@@ -272,15 +274,27 @@ static const char *T(const char *en) {
     return en;
 }
 
-// The language is kept in ~/.config/buzunar/language (plain text).
-static fs::path language_file() {
+// The language and the look are kept in ~/.config/buzunar (plain text).
+static fs::path config_file(const char *name) {
     const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
-    return (x && *x ? fs::path(x) : fs::path(h ? h : ".") / ".config") / "buzunar" / "language";
+    return (x && *x ? fs::path(x) : fs::path(h ? h : ".") / ".config") / "buzunar" / name;
+}
+static string read_config(const char *name) {
+    string s;
+    std::ifstream in(config_file(name));
+    std::getline(in, s);
+    return s;
+}
+static void write_config(const char *name, const string &value) {
+    fs::create_directories(config_file(name).parent_path());
+    std::ofstream o(config_file(name));
+    o << value << '\n';
+    o.close();
+    if (!o) throw Error(T("Could not write ") + config_file(name).string());
 }
 static void load_language() {
-    string s;
-    std::ifstream in(language_file());
-    if (!(in >> s))
+    string s = read_config("language");
+    if (s.empty())
         for (const char *v : {"LC_ALL", "LC_MESSAGES", "LANG"})
             if (const char *e = getenv(v)) if (*e) { s = e; break; }
     lang = s.compare(0, 2, "ro") == 0 ? RO : s.compare(0, 2, "ru") == 0 ? RU : EN;
@@ -687,6 +701,122 @@ static Cents sum(const Totals &t) {
 static const Fl_Color NAVY = fl_rgb_color(0, 0, 128), DESKTOP = fl_rgb_color(32, 136, 240),
                       GREEN = fl_rgb_color(0, 128, 0),
                       RED = fl_rgb_color(190, 0, 0), STRIPE = fl_rgb_color(228, 240, 228);
+// ------------------------------------------------------------------- looks
+// The windows, buttons and icons can imitate several old systems. All of it is
+// drawn here by code; there are no original pictures or logos.
+enum { WIN311, WIN95, WINXP, MAC7, NEXT, KDE2, GNOME1, CDE, NLOOKS };
+enum { ICON_COLOR, ICON_SOFT, ICON_GREY, ICON_MONO };
+static int look_id = WIN311;
+
+struct Look {
+    const char *name;
+    uchar face[3];                               // buttons and window background
+    Fl_Color desktop, accent, stripe;            // stripe: every second row of a list
+    Fl_Color title[2], title_text;               // gradient from left to right, or top to bottom
+    Fl_Color idle[2], idle_text;                 // the same for windows in the background
+    Fl_Color menu;
+    int icons, bar;                              // bar: height of the title bar, up to 24
+    bool flat_tools;
+};
+static Fl_Color rgb(int c) { return fl_rgb_color(uchar(c >> 16), uchar(c >> 8), uchar(c)); }
+static const Look LOOKS[NLOOKS] = {
+    {"Windows 3.11", {192, 192, 192}, DESKTOP, NAVY, STRIPE, {NAVY, NAVY}, FL_WHITE,
+     {rgb(0x808080), rgb(0x808080)}, FL_WHITE, FL_WHITE, ICON_COLOR, 18, false},
+    {"Windows 95", {192, 192, 192}, rgb(0x008080), rgb(0x000080), FL_WHITE, {rgb(0x000080), rgb(0x000080)}, FL_WHITE,
+     {rgb(0x808080), rgb(0x808080)}, rgb(0xC0C0C0), rgb(0xC0C0C0), ICON_COLOR, 18, false},
+    {"Windows XP", {236, 233, 216}, rgb(0x3A6EA5), rgb(0x316AC5), rgb(0xF4F7FC), {rgb(0x3C8CF8), rgb(0x0050D8)}, FL_WHITE,
+     {rgb(0xA8C0EC), rgb(0x7A96DF)}, rgb(0xE4ECFA), rgb(0xECE9D8), ICON_SOFT, 24, true},
+    {"Mac System 7", {222, 222, 222}, rgb(0x808080), FL_BLACK, FL_WHITE, {FL_WHITE, FL_WHITE}, FL_BLACK,
+     {FL_WHITE, FL_WHITE}, rgb(0x909090), FL_WHITE, ICON_MONO, 18, false},
+    {"NeXTSTEP", {170, 170, 170}, rgb(0x555577), rgb(0x555555), rgb(0xEEEEEE), {FL_BLACK, FL_BLACK}, FL_WHITE,
+     {rgb(0x7C7C7C), rgb(0x7C7C7C)}, FL_WHITE, rgb(0xAAAAAA), ICON_GREY, 20, false},
+    {"KDE 2", {222, 222, 222}, rgb(0x3B6A93), rgb(0x0A5F89), rgb(0xEEF6FF), {rgb(0x0A5F89), rgb(0x86BBD8)}, FL_WHITE,
+     {rgb(0x9A9A9A), rgb(0xCFCFCF)}, rgb(0xEEEEEE), rgb(0xDEDEDE), ICON_SOFT, 20, true},
+    {"GNOME 1", {214, 214, 214}, rgb(0x356A6A), rgb(0x00009C), rgb(0xF0F0F0), {rgb(0x8A9CC8), rgb(0x4A5A8C)}, FL_WHITE,
+     {rgb(0xC4C4C4), rgb(0x9A9A9A)}, rgb(0x505050), rgb(0xD6D6D6), ICON_SOFT, 20, true},
+    {"CDE / Motif", {174, 178, 195}, rgb(0x5D7A8C), rgb(0x3F5F8F), rgb(0xE8EAF0), {rgb(0xB24D7A), rgb(0xB24D7A)}, FL_WHITE,
+     {rgb(0x9397A5), rgb(0x9397A5)}, FL_BLACK, rgb(0xAEB2C3), ICON_COLOR, 20, false},
+};
+static const Look &look() { return LOOKS[look_id]; }
+
+static void gradient(int x, int y, int w, int h, Fl_Color a, Fl_Color b, bool down) {
+    int n = down ? h : w;
+    for (int i = 0; i < n; i++) {
+        fl_color(fl_color_average(b, a, float(i) / std::max(1, n - 1)));
+        if (down) fl_rectf(x, y + i, w, 1); else fl_rectf(x + i, y, 1, h);
+    }
+}
+// Two edge lines: light from the top left, or the opposite when sunken.
+static void bevel(int x, int y, int w, int h, Fl_Color light, Fl_Color dark, int width = 1) {
+    for (int i = 0; i < width; i++, x++, y++, w -= 2, h -= 2) {
+        fl_color(light);
+        fl_rectf(x, y, w, 1);
+        fl_rectf(x, y, 1, h);
+        fl_color(dark);
+        fl_rectf(x, y + h - 1, w, 1);
+        fl_rectf(x + w - 1, y, 1, h);
+    }
+}
+static void round_border(int x, int y, int w, int h, Fl_Color c) {
+    fl_color(c);
+    fl_rectf(x + 2, y, w - 4, 1);
+    fl_rectf(x + 2, y + h - 1, w - 4, 1);
+    fl_rectf(x, y + 2, 1, h - 4);
+    fl_rectf(x + w - 1, y + 2, 1, h - 4);
+    for (int i : {0, 1})
+        for (int j : {0, 1}) fl_point(i ? x + w - 2 : x + 1, j ? y + h - 2 : y + 1);
+}
+
+// Replacements for the FLTK boxes that draw buttons, fields and headings.
+static void up_box(int x, int y, int w, int h, Fl_Color c) {
+    Fl_Color light = fl_color_average(FL_WHITE, c, .7f), dark = fl_color_average(FL_BLACK, c, .4f);
+    if (w < 6 || h < 6) { fl_color(c); fl_rectf(x, y, w, h); return; }
+    if (look_id == CDE) {
+        fl_color(c);
+        fl_rectf(x, y, w, h);
+        bevel(x, y, w, h, light, dark, 2);
+        return;
+    }
+    if (look_id == MAC7) { fl_color(FL_WHITE); fl_rectf(x + 1, y + 1, w - 2, h - 2); }
+    else gradient(x + 1, y + 1, w - 2, h - 2, fl_color_average(FL_WHITE, c, .9f), fl_color_average(FL_BLACK, c, .06f), true);
+    round_border(x, y, w, h, look_id == MAC7 ? FL_BLACK : look_id == WINXP ? rgb(0x003C74) : dark);
+}
+static void down_box(int x, int y, int w, int h, Fl_Color c) {
+    fl_color(c);
+    fl_rectf(x, y, w, h);
+    if (look_id == CDE) bevel(x, y, w, h, fl_color_average(FL_BLACK, FL_GRAY, .4f), fl_color_average(FL_WHITE, FL_GRAY, .7f), 2);
+    else { fl_color(look_id == MAC7 ? FL_BLACK : look_id == WINXP ? rgb(0x7F9DB9) : rgb(0x808080)); fl_rect(x, y, w, h); }
+}
+static void down_frame(int x, int y, int w, int h, Fl_Color) {
+    fl_color(look_id == MAC7 ? FL_BLACK : look_id == WINXP ? rgb(0x7F9DB9) : rgb(0x808080));
+    fl_rect(x, y, w, h);
+    fl_color(FL_WHITE);
+    fl_rect(x + 1, y + 1, w - 2, h - 2);
+}
+static void thin_up_box(int x, int y, int w, int h, Fl_Color c) {
+    fl_color(c);
+    fl_rectf(x, y, w, h);
+    if (look_id == MAC7) { fl_color(FL_BLACK); fl_rectf(x, y + h - 1, w, 1); fl_rectf(x + w - 1, y, 1, h); }
+    else bevel(x, y, w, h, fl_color_average(FL_WHITE, c, .7f), fl_color_average(FL_BLACK, c, .25f));
+}
+
+static void apply_look() {
+    struct Box { Fl_Boxtype type; Fl_Box_Draw_F *ours, *fltk; };
+    static Box boxes[] = {{FL_UP_BOX, up_box, nullptr}, {FL_DOWN_BOX, down_box, nullptr},
+                          {FL_DOWN_FRAME, down_frame, nullptr}, {FL_THIN_UP_BOX, thin_up_box, nullptr}};
+    bool ours = look_id == WINXP || look_id == MAC7 || look_id == KDE2 || look_id == CDE;
+    for (auto &b : boxes) {
+        if (!b.fltk) b.fltk = Fl::get_boxtype(b.type);
+        Fl::set_boxtype(b.type, ours ? b.ours : b.fltk, Fl::box_dx(b.type), Fl::box_dy(b.type),
+                        Fl::box_dw(b.type), Fl::box_dh(b.type));
+    }
+    const Look &l = look();
+    Fl::background(l.face[0], l.face[1], l.face[2]);
+    uchar r, g, b;
+    Fl::get_color(l.accent, r, g, b);
+    Fl::set_color(FL_SELECTION_COLOR, r, g, b);
+}
+
 static Ledger led;
 static string cur_acct;     // the account shown in all windows
 
@@ -837,7 +967,7 @@ struct Table : Fl_Table_Row {
         } else if (c == CONTEXT_CELL && R < (int)data.size()) {
             bool sel = row_selected(R);
             fl_push_clip(X, Y, W, H);
-            fl_color(sel ? NAVY : stripes && R % 2 ? STRIPE : FL_WHITE);
+            fl_color(sel ? look().accent : stripes && R % 2 ? look().stripe : FL_WHITE);
             fl_rectf(X, Y, W, H);
             fl_color(fl_rgb_color(192, 192, 192));
             fl_line(X + W - 1, Y, X + W - 1, Y + H);
@@ -864,7 +994,7 @@ struct Child : Fl_Double_Window {
     bool inside = false;
 
     Child(const char *t, int W, int H) : Fl_Double_Window(0, 0, W, H), caption(T(t)), w0(W), h0(H) {
-        box(FL_UP_BOX);
+        box(FL_FLAT_BOX);
         resizable(nullptr);
     }
     virtual void refresh() = 0;
@@ -925,64 +1055,174 @@ struct Child : Fl_Double_Window {
     void close() { hide(); minimized = false; activate_next(); }
     void minimize() { hide(); minimized = true; layout_icons(); activate_next(); }
 
-    // Title bar buttons, drawn like Windows 3.11: 18 x 18 pixels, black lines between.
+    // Title bar buttons. Their places and shapes depend on the look.
     enum { NONE, CONTROL, MINIMIZE, MAXIMIZE };
-    int button_x(int b) const { return b == CONTROL ? 4 : b == MINIMIZE ? w() - 41 : w() - 22; }
+    struct Spot { int x, y, size; };
+    Spot spot(int b) const {
+        const int r = w();
+        switch (look_id) {
+            case WIN311: case CDE: {
+                int s = look_id == CDE ? 20 : 18;
+                return {b == CONTROL ? 4 : b == MINIMIZE ? r - 5 - 2 * s : r - 4 - s, 4, s};
+            }
+            case MAC7: if (b == MINIMIZE) return {0, 0, 0};             // double click on the title
+                return {b == CONTROL ? 13 : r - 24, 8, 11};
+            case NEXT: if (b == MAXIMIZE) return {0, 0, 0};             // double click on the title
+                return {b == MINIMIZE ? 7 : r - 22, 6, 15};
+            case WINXP: return {b == CONTROL ? r - 25 : b == MAXIMIZE ? r - 47 : r - 69, 4, 20};
+            case WIN95: return {b == CONTROL ? r - 21 : b == MAXIMIZE ? r - 38 : r - 53, 6, 15};
+            default: return {b == CONTROL ? r - 22 : b == MAXIMIZE ? r - 40 : r - 58, 6, 16};
+        }
+    }
+    int title_end() const { return look().bar + 6; }
     int button_at(int ex, int ey) const {
-        if (ey >= 4 && ey < 22)
-            for (int b : {CONTROL, MINIMIZE, MAXIMIZE})
-                if (ex >= button_x(b) && ex < button_x(b) + 18) return b;
+        for (int b : {CONTROL, MINIMIZE, MAXIMIZE}) {
+            Spot s = spot(b);
+            if (ex >= s.x && ex < s.x + s.size && ey >= s.y && ey < s.y + s.size) return b;
+        }
         return NONE;
     }
-    void draw_button(int b) {
-        const Fl_Color grey = fl_rgb_color(192, 192, 192), dark = fl_rgb_color(128, 128, 128);
-        int X = button_x(b), Y = 4;
+    // The signs on the buttons, inside a square of the given size.
+    void sign(int b, int x, int y, int size, Fl_Color c) const {
+        fl_color(c);
+        if (b == CONTROL) {
+            for (int i = 0; i < size; i++) {
+                fl_rectf(x + i, y + i, 2, 1);
+                fl_rectf(x + size - 1 - i, y + i, 2, 1);
+            }
+        } else if (b == MINIMIZE) fl_rectf(x, y + size - 2, size - 2, 2);
+        else if (maximized) {
+            fl_rect(x + 2, y, size - 2, size - 3);
+            fl_rectf(x + 2, y, size - 2, 2);
+            fl_rectf(x, y + 3, size - 2, size - 3);
+            Fl_Color hole = look_id == WINXP ? look().title[1] : FL_GRAY;
+            fl_color(hole);
+            fl_rectf(x + 1, y + 5, size - 4, size - 6);
+        } else { fl_rect(x, y, size, size); fl_rectf(x, y, size, 2); }
+    }
+    void draw_button(int b) const {
+        const Fl_Color grey = FL_GRAY, dark = fl_color_average(FL_BLACK, FL_GRAY, .4f);
+        Spot s = spot(b);
+        if (!s.size) return;
+        int X = s.x, Y = s.y, S = s.size;
         bool down = pressed == b && inside;
-        fl_color(b == CONTROL && down ? FL_BLACK : grey);
-        fl_rectf(X, Y, 18, 18);
-        if (b == CONTROL) {              // flat box with a small white bar and its shadow
-            fl_color(dark);
-            fl_rectf(X + 6, Y + 8, 8, 3);
-            fl_color(down ? FL_WHITE : FL_BLACK);
-            fl_rectf(X + 5, Y + 7, 8, 3);
-            fl_color(down ? FL_BLACK : FL_WHITE);
-            fl_rectf(X + 6, Y + 8, 6, 1);
+        switch (look_id) {
+        case WIN311:
+            fl_color(b == CONTROL && down ? FL_BLACK : grey);
+            fl_rectf(X, Y, 18, 18);
+            if (b == CONTROL) {              // flat box with a small white bar and its shadow
+                fl_color(dark);
+                fl_rectf(X + 6, Y + 8, 8, 3);
+                fl_color(down ? FL_WHITE : FL_BLACK);
+                fl_rectf(X + 5, Y + 7, 8, 3);
+                fl_color(down ? FL_BLACK : FL_WHITE);
+                fl_rectf(X + 6, Y + 8, 6, 1);
+                return;
+            }
+            if (down) bevel(X, Y, 18, 18, dark, grey);
+            else {
+                bevel(X, Y, 18, 18, FL_WHITE, dark);
+                fl_rectf(X + 1, Y + 16, 16, 1);
+                fl_rectf(X + 16, Y + 1, 1, 16);
+            }
+            {
+                fl_color(FL_BLACK);
+                int cx = X + 8 + down, cy = Y + down;
+                auto up = [&](int y) { for (int i = 0; i < 4; i++) fl_rectf(cx - i, cy + y + i, 2 * i + 1, 1); };
+                auto dn = [&](int y) { for (int i = 0; i < 4; i++) fl_rectf(cx - 3 + i, cy + y + i, 7 - 2 * i, 1); };
+                if (b == MINIMIZE) dn(7);
+                else if (!maximized) up(7);
+                else { up(3); dn(10); }
+            }
+            return;
+        case WINXP: {
+            Fl_Color c = b == CONTROL ? rgb(0xD8492C) : rgb(0x3C72E8);
+            if (active_child != this) c = fl_color_average(c, look().idle[1], .5f);
+            gradient(X + 1, Y + 1, S - 2, S - 2, fl_color_average(FL_WHITE, c, down ? .1f : .45f), c, true);
+            round_border(X, Y, S, S, FL_WHITE);
+            sign(b, X + (b == CONTROL ? 5 : 6), Y + 5, 9, FL_WHITE);
             return;
         }
-        if (down) {
-            fl_color(dark);
-            fl_rectf(X, Y, 18, 1);
-            fl_rectf(X, Y, 1, 18);
-        } else {
+        case MAC7:
+            if (active_child != this) return;
             fl_color(FL_WHITE);
-            fl_rectf(X, Y, 18, 1);
-            fl_rectf(X, Y, 1, 18);
-            fl_color(dark);
-            fl_rectf(X, Y + 17, 18, 1);
-            fl_rectf(X + 17, Y, 1, 18);
-            fl_rectf(X + 1, Y + 16, 16, 1);
-            fl_rectf(X + 16, Y + 1, 1, 16);
+            fl_rectf(X - 1, Y - 1, S + 2, S + 2);
+            fl_color(FL_BLACK);
+            fl_rect(X, Y, S, S);
+            if (b == MAXIMIZE) fl_rect(X, Y, 7, 7);
+            if (down) { fl_line(X, Y, X + S - 1, Y + S - 1); fl_line(X + S - 1, Y, X, Y + S - 1); }
+            return;
+        case CDE:
+            fl_color(active_child == this ? look().title[0] : look().idle[0]);
+            fl_rectf(X, Y, S, S);
+            {
+                Fl_Color l = fl_color_average(FL_WHITE, look().title[0], .6f), d = fl_color_average(FL_BLACK, look().title[0], .5f);
+                if (active_child != this) { l = FL_WHITE; d = dark; }
+                bevel(X, Y, S, S, down ? d : l, down ? l : d);
+                if (b == CONTROL) bevel(X + 5, Y + 8, 10, 4, l, d);
+                else if (b == MINIMIZE) bevel(X + 8, Y + 8, 4, 4, l, d);
+                else bevel(X + 5, Y + 5, 10, 10, maximized ? d : l, maximized ? l : d);
+            }
+            return;
+        default:                              // Windows 95, NeXTSTEP, KDE 2 and GNOME 1
+            fl_color(grey);
+            fl_rectf(X, Y, S, S);
+            bevel(X, Y, S, S, down ? dark : FL_WHITE, down ? FL_WHITE : look_id == KDE2 ? dark : FL_BLACK);
+            if (look_id == NEXT && b == MINIMIZE) {
+                fl_color(FL_BLACK);
+                fl_rect(X + 4, Y + 4, 7, 7);
+                fl_rectf(X + 4, Y + 4, 7, 2);
+            } else sign(b, X + (S - 8) / 2 + down, Y + (S - 8) / 2 + down, 8, FL_BLACK);
         }
+    }
+    void draw_title() const {
+        const Look &l = look();
+        const bool active = active_child == this;
+        const Fl_Color *c = active ? l.title : l.idle;
+        const int W = w(), H = l.bar;
+        // the window frame
         fl_color(FL_BLACK);
-        int cx = X + 8 + down, cy = Y + down;
-        auto up = [&](int y) { for (int i = 0; i < 4; i++) fl_rectf(cx - i, cy + y + i, 2 * i + 1, 1); };
-        auto dn = [&](int y) { for (int i = 0; i < 4; i++) fl_rectf(cx - 3 + i, cy + y + i, 7 - 2 * i, 1); };
-        if (b == MINIMIZE) dn(7);
-        else if (!maximized) up(7);
-        else { up(3); dn(10); }
+        if (look_id == WINXP) {
+            fl_color(c[1]);
+            for (int i = 0; i < 3; i++) fl_rect(i, i, W - 2 * i, h() - 2 * i);
+        } else if (look_id == MAC7) fl_rect(0, 0, W, h());
+        else if (look_id == CDE) bevel(0, 0, W, h(), FL_WHITE, fl_color_average(FL_BLACK, FL_GRAY, .5f), 2);
+        else if (look_id == KDE2) { fl_rect(0, 0, W, h()); bevel(1, 1, W - 2, h() - 2, FL_WHITE, rgb(0x808080)); }
+        else fl_draw_box(FL_UP_FRAME, 0, 0, W, h(), FL_GRAY);
+        // the title bar
+        int x = 4, y = 4, bw = W - 8, text_x = 26, text_w = W - 71;
+        Fl_Align align = FL_ALIGN_CENTER;
+        switch (look_id) {
+            case WIN311: fl_color(FL_BLACK); fl_rectf(3, 3, W - 6, 20); x = 23; bw = W - 65; break;
+            case WINXP: gradient(0, 0, W, 28, c[0], c[1], true); text_x = 10; text_w = W - 85; align = FL_ALIGN_LEFT; break;
+            case MAC7: fl_color(FL_WHITE); fl_rectf(1, 1, W - 2, 24); fl_color(FL_BLACK); fl_rectf(0, 25, W, 1);
+                if (active) for (int i = 0; i < 6; i++) fl_rectf(4, 8 + 2 * i, W - 8, 1);
+                break;
+            case GNOME1: gradient(x, y, bw, H, c[0], c[1], true); break;
+            default: gradient(x, y, bw, H, c[0], c[1], false);
+        }
+        if (look_id == WIN311) { fl_color(c[0]); fl_rectf(x, y, bw, H); }
+        if (look_id == NEXT) bevel(x, y, bw, H, rgb(0xAAAAAA), rgb(0x555555));
+        if (look_id == CDE) bevel(x, y, bw, H, fl_color_average(FL_WHITE, c[0], .6f), fl_color_average(FL_BLACK, c[0], .5f));
+        if (look_id == WIN95 || look_id == KDE2) { text_x = 9; text_w = W - 72; align = FL_ALIGN_LEFT; }
+        fl_font(FL_HELVETICA_BOLD, FL_NORMAL_SIZE);
+        int tw = std::min(text_w, (int)fl_width(caption.c_str()));
+        if (look_id == MAC7) { fl_color(FL_WHITE); fl_rectf((W - tw) / 2 - 8, 4, tw + 16, 20); text_x = 40; text_w = W - 80; }
+        if (look_id == KDE2 && active) {      // dots between the title and the buttons
+            fl_color(fl_color_average(FL_WHITE, c[1], .5f));
+            for (int dx = text_x + tw + 10; dx < W - 66; dx += 4)
+                for (int dy = 0; dy < 4; dy++) fl_point(dx + dy % 2 * 2, 8 + 4 * dy);
+        }
+        if (look_id == WINXP && active) { fl_color(rgb(0x0A1883)); fl_draw(caption.c_str(), text_x + 1, 3, text_w, H, align | FL_ALIGN_CLIP, nullptr, 0); }
+        fl_color(active ? l.title_text : l.idle_text);
+        fl_draw(caption.c_str(), text_x, look_id == WINXP ? 2 : 4, text_w, H, align | FL_ALIGN_CLIP, nullptr, 0);
+        for (int b : {CONTROL, MINIMIZE, MAXIMIZE}) draw_button(b);
     }
 
     void draw() override {
         Fl_Double_Window::draw();
-        fl_color(FL_BLACK);
-        fl_rectf(3, 3, w() - 6, 20);
-        fl_color(active_child == this ? NAVY : fl_rgb_color(128, 128, 128));
-        fl_rectf(23, 4, w() - 65, 18);
-        fl_font(FL_HELVETICA_BOLD, FL_NORMAL_SIZE);
-        fl_color(FL_WHITE);
-        fl_draw(caption.c_str(), 26, 4, w() - 71, 18, FL_ALIGN_CENTER | FL_ALIGN_CLIP, nullptr, 0);
-        for (int b : {CONTROL, MINIMIZE, MAXIMIZE}) draw_button(b);
-        fl_color(fl_rgb_color(128, 128, 128));
+        draw_title();
+        fl_color(fl_color_average(FL_BLACK, FL_GRAY, .35f));
         for (int i = 4; i <= 12; i += 4) fl_line(w() - 4 - i, h() - 5, w() - 5, h() - 4 - i);
     }
     int handle(int e) override {
@@ -997,8 +1237,12 @@ struct Child : Fl_Double_Window {
                 redraw();
                 return 1;
             }
-            if (ey < 24) {
-                if (Fl::event_clicks()) { Fl::event_clicks(0); maximize(); mode = 0; }
+            if (ey < title_end()) {
+                if (Fl::event_clicks()) {
+                    Fl::event_clicks(0);
+                    mode = 0;
+                    if (look_id == MAC7) minimize(); else maximize();
+                }
                 else mode = 1;
             } else if (ex > w() - 16 && ey > h() - 16) mode = 2;
             else {
@@ -1014,12 +1258,13 @@ struct Child : Fl_Double_Window {
         }
         if (e == FL_ENTER || e == FL_MOVE) {
             Fl_Double_Window::handle(e);
-            if (Fl::event_y() >= 24) return 1;      // the window behind must not see the mouse
+            if (Fl::event_y() >= title_end()) return 1;      // the window behind must not see the mouse
             if (Fl::belowmouse() != this) Fl::belowmouse(this);
             int b = button_at(Fl::event_x(), Fl::event_y());
             const char *tip = b == CONTROL ? T("Close") : b == MINIMIZE ? T("Minimize")
                               : b == MAXIMIZE ? T(maximized ? "Restore" : "Maximize") : nullptr;
-            Fl_Tooltip::enter_area(this, button_x(b ? b : CONTROL), 4, 18, 18, tip);
+            Spot s = spot(b ? b : CONTROL);
+            Fl_Tooltip::enter_area(this, s.x, s.y, s.size, s.size, tip);
             return 1;
         }
         if (e == FL_DRAG && mode == 3) {
@@ -1605,9 +1850,9 @@ struct Calendar : Fl_Widget {
             int c = first() + d - 1, X = x() + 2 + c % 7 * cw, Y = y() + 20 + c / 7 * ch;
             bool is_today = ymd(year, month, d) == t, sel = ymd(year, month, d) == chosen;
             if (is_today || sel) {
-                fl_color(is_today ? FL_YELLOW : NAVY);
+                fl_color(is_today ? FL_YELLOW : look().accent);
                 fl_rectf(X + 1, Y + 1, cw - 2, ch - 2);
-                fl_color(sel ? NAVY : FL_BLACK);
+                fl_color(sel ? look().accent : FL_BLACK);
                 if (sel) fl_rectf(X + 3, Y + 3, cw - 6, ch - 6);
                 else fl_rect(X + 1, Y + 1, cw - 2, ch - 2);
             }
@@ -1878,9 +2123,16 @@ static void day_timer(void *) {
 struct Desk : Fl_Window {
     Desk(int x, int y, int w, int h) : Fl_Window(x, y, w, h) {
         box(FL_FLAT_BOX);
-        color(DESKTOP);
         end();
         resizable(nullptr);
+    }
+    void draw() override {
+        if (look_id == MAC7)                 // grey made of black and white dots
+            fl_draw_image([](void *, int x, int y, int w, uchar *p) {
+                for (int i = 0; i < w; i++) p[i] = (x + i + y) % 2 ? 255 : 90;
+            }, nullptr, 0, 0, w(), h(), 1);
+        else { fl_color(look().desktop); fl_rectf(0, 0, w(), h()); }
+        draw_children();
     }
     void resize(int x, int y, int w, int h) override {
         Fl_Window::resize(x, y, w, h);
@@ -1923,32 +2175,110 @@ static void refresh_all() {
     for (auto c : wins) if (c && c->shown()) c->refresh();
 }
 
-static void draw_icon(int icon, int X, int Y) {
-    auto rect = [](int x, int y, int w, int h, Fl_Color c) { fl_draw_box(FL_BORDER_BOX, x, y, w, h, c); };
-    auto line = [&](int a, int b, int c, int d, Fl_Color col) {
-        fl_color(col);
-        fl_line_style(FL_SOLID, 2);
-        fl_line(X + a, Y + b, X + c, Y + d);
+// Toolbar icons, 32 x 28 pixels: a few solid shapes with a black outline.
+static void paint_icon(int icon, int X, int Y) {
+    auto shape = [&](std::initializer_list<int> p, Fl_Color c) {
+        for (bool fill : {true, false}) {
+            fl_color(fill ? c : FL_BLACK);
+            if (fill) fl_begin_polygon(); else fl_begin_loop();
+            for (auto q = p.begin(); q != p.end(); q += 2) fl_vertex(X + q[0], Y + q[1]);
+            if (fill) fl_end_polygon(); else fl_end_loop();
+        }
+    };
+    auto box = [&](int x, int y, int w, int h, Fl_Color c) { fl_draw_box(FL_BORDER_BOX, X + x, Y + y, w, h, c); };
+    auto line = [&](std::initializer_list<int> p, Fl_Color c, int width) {
+        fl_color(c);
+        fl_line_style(FL_SOLID, width);
+        for (auto q = p.begin(); q + 2 != p.end(); q += 2) fl_line(X + q[0], Y + q[1], X + q[2], Y + q[3]);
         fl_line_style(0);
     };
-    const Fl_Color gold = fl_rgb_color(255, 208, 64);
+    const Fl_Color gold = fl_rgb_color(255, 208, 64), blue = fl_rgb_color(64, 128, 208),
+                   wood = fl_rgb_color(176, 112, 48);
     switch (icon) {
-        case ACCOUNTS: rect(X + 2, Y + 4, 28, 20, gold); rect(X + 2, Y + 8, 28, 5, fl_rgb_color(128, 96, 0)); break;
-        case REGISTER: rect(X + 4, Y + 1, 24, 27, FL_WHITE);
-            for (int i = 6; i < 26; i += 5) line(8, i, 24, i, NAVY);
+        case ACCOUNTS:    // wallet
+            shape({4, 7, 24, 1, 27, 7}, fl_rgb_color(212, 160, 96));
+            box(2, 7, 28, 19, wood);
+            box(20, 13, 10, 7, gold);
             break;
-        case REMINDERS: rect(X + 3, Y + 3, 26, 24, FL_WHITE); rect(X + 3, Y + 3, 26, 7, RED);
-            for (int i = 0; i < 9; i++) {
-                fl_color(i == 4 ? RED : FL_BLACK);
-                fl_rectf(X + 8 + i % 3 * 7, Y + 13 + i / 3 * 5, 3, 2);
-            }
+        case REGISTER:    // book
+            box(3, 1, 26, 26, blue);
+            box(8, 1, 21, 26, FL_WHITE);
+            for (int y : {7, 13, 19}) line({12, y, 25, y}, FL_BLACK, 2);
             break;
-        case RECONCILE: rect(X + 5, Y + 3, 23, 23, FL_WHITE); line(10, 15, 15, 21, GREEN); line(15, 21, 24, 8, GREEN); break;
-        case BUDGET: fl_color(fl_rgb_color(64, 160, 224)); fl_pie(X + 3, Y + 1, 26, 26, 90, 330);
-            fl_color(gold); fl_pie(X + 5, Y, 26, 26, -30, 90); break;
-        case REPORT: rect(X + 6, Y, 20, 28, FL_WHITE); line(10, 6, 22, 6, RED); line(10, 13, 22, 13, FL_BLACK); line(10, 20, 18, 20, FL_BLACK); break;
-        case GRAPH: rect(X + 2, Y + 14, 8, 13, GREEN); rect(X + 12, Y + 3, 8, 24, RED); rect(X + 22, Y + 9, 8, 18, gold); break;
+        case REMINDERS:   // calendar
+            box(3, 3, 26, 24, FL_WHITE);
+            box(3, 3, 26, 8, RED);
+            for (int x : {9, 21}) box(x, 0, 3, 6, gold);
+            for (int i = 0; i < 6; i++) box(7 + i % 3 * 7, 14 + i / 3 * 6, 4, 4, i == 4 ? RED : blue);
+            break;
+        case RECONCILE:   // checked sheet on a clipboard
+            box(5, 2, 22, 26, wood);
+            box(8, 6, 16, 19, FL_WHITE);
+            box(11, 0, 10, 5, gold);
+            line({11, 15, 15, 20, 21, 10}, GREEN, 3);
+            break;
+        case BUDGET:      // pie
+            fl_color(blue);
+            fl_pie(X + 2, Y + 1, 27, 27, 90, 360);
+            fl_color(gold);
+            fl_pie(X + 2, Y + 1, 27, 27, 0, 90);
+            fl_color(FL_BLACK);
+            fl_arc(X + 2, Y + 1, 27, 27, 0, 360);
+            line({15, 2, 15, 14, 28, 14}, FL_BLACK, 1);
+            break;
+        case REPORT:      // page
+            box(6, 0, 20, 28, FL_WHITE);
+            for (int y : {7, 14, 21}) line({10, y, 22, y}, FL_BLACK, 2);
+            break;
+        case GRAPH:       // bars
+            box(3, 14, 8, 13, GREEN);
+            box(12, 2, 8, 25, RED);
+            box(21, 8, 8, 19, gold);
+            break;
     }
+}
+
+// Changes the drawn icon into the style of the look: softer colours with a
+// shadow, four shades of grey, or only black and white dots.
+static void draw_icon(int icon, int X, int Y) {
+    const int style = look().icons, W = 36, H = 31;
+    if (style == ICON_COLOR) return paint_icon(icon, X, Y);
+    static Fl_RGB_Image *made[4][NWIN];
+    Fl_RGB_Image *&image = made[style][icon];
+    if (!image) {
+        vector<uchar> in(W * H * 3);
+        auto *out = new uchar[W * H * 4]();           // kept as long as the program runs
+        const Fl_Color key = fl_rgb_color(255, 0, 255);
+        Fl_Offscreen page = fl_create_offscreen(W, H);
+        fl_begin_offscreen(page);
+        fl_color(key);
+        fl_rectf(0, 0, W, H);
+        paint_icon(icon, 0, 0);
+        fl_read_image(in.data(), 0, 0, W, H);
+        fl_end_offscreen();
+        fl_delete_offscreen(page);
+        auto solid = [&](int x, int y) {
+            const uchar *p = &in[(y * W + x) * 3];
+            return x >= 0 && y >= 0 && !(p[0] == 255 && p[1] == 0 && p[2] == 255);
+        };
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                const uchar *p = &in[(y * W + x) * 3];
+                uchar *q = out + (y * W + x) * 4;
+                if (!solid(x, y)) {
+                    if (style == ICON_SOFT && x > 1 && y > 1 && solid(x - 2, y - 2)) q[3] = 70;      // shadow
+                    continue;
+                }
+                q[3] = 255;
+                int light = (p[0] * 30 + p[1] * 59 + p[2] * 11) / 100;
+                if (style == ICON_GREY) q[0] = q[1] = q[2] = uchar((light + 42) / 85 * 85);
+                else if (style == ICON_MONO) q[0] = q[1] = q[2] = light > 185 || (light > 100 && (x + y) % 2) ? 255 : 0;
+                else for (int i = 0; i < 3; i++)      // light from above, and no hard black
+                    q[i] = uchar(light < 8 ? 60 + 12 * i : p[i] + (255 - p[i]) * (H - y) / (H * 2));
+            }
+        image = new Fl_RGB_Image(out, W, H, 4);
+    }
+    image->draw(X, Y);
 }
 
 // A minimized window: an icon at the bottom of the desktop. Double click opens it.
@@ -1957,13 +2287,14 @@ struct MinIcon : Fl_Widget {
     MinIcon(int which) : Fl_Widget(0, 0, 96, 84), which(which) {}
     void draw() override {
         bool sel = Fl::focus() == this;
+        if (look_id == NEXT || look_id == CDE) fl_draw_box(FL_UP_BOX, x() + 20, y() - 4, 56, 38, FL_GRAY);
         draw_icon(which, x() + 32, y() + 2);
         fl_font(FL_HELVETICA, 12);
         string t = wins[which] ? wins[which]->caption : "";
         int tw = 90, th = 0;
         fl_measure(t.c_str(), tw, th, 0);
         th = std::min(th, 46);
-        fl_color(sel ? NAVY : FL_WHITE);
+        fl_color(sel ? look().accent : FL_WHITE);
         fl_rectf(x() + (w() - tw) / 2 - 3, y() + 34, tw + 6, th + 2);
         fl_color(sel ? FL_WHITE : FL_BLACK);
         fl_draw(t.c_str(), x() + (w() - tw) / 2, y() + 35, tw + 1, th,
@@ -2015,12 +2346,18 @@ struct ToolButton : Fl_Button {
         clear_visible_focus();
     }
     void draw() override {
-        draw_box(value() ? FL_DOWN_BOX : FL_UP_BOX, FL_GRAY);
+        if (value()) draw_box(FL_DOWN_BOX, FL_GRAY);
+        else if (!look().flat_tools || Fl::belowmouse() == this) draw_box(FL_UP_BOX, FL_GRAY);
+        else draw_box(FL_FLAT_BOX, FL_GRAY);
         int o = value() ? 1 : 0, X = x() + 22 + o, Y = y() + 5 + o;
         draw_icon(icon, X, Y);
         fl_font(FL_HELVETICA, 12);
         fl_color(FL_BLACK);
         fl_draw(label(), x() + o, y() + 35 + o, w(), 16, FL_ALIGN_CENTER);
+    }
+    int handle(int e) override {
+        if (e == FL_ENTER || e == FL_LEAVE) redraw();      // flat buttons rise under the mouse
+        return Fl_Button::handle(e);
     }
 };
 
@@ -2030,6 +2367,7 @@ static void switch_to(const string &path) {
 }
 
 static void change_language(int l);
+static void change_look(int l);
 
 static void run_menu(Fl_Widget *, void *p) {
     long n = (long)p;
@@ -2047,6 +2385,8 @@ static void run_menu(Fl_Widget *, void *p) {
             if (!p.empty()) fs::copy_file(led.path, p, fs::copy_options::overwrite_existing);
         } else if (n == 103) {
             root->hide();
+        } else if (n >= 140) {
+            change_look((int)n - 140);
         } else if (n >= 130) {
             change_language((int)n - 130);
         } else if (n == 110) {
@@ -2089,6 +2429,16 @@ static Fl_Menu_Item MENU[] = {
     {"&Window", 0, 0, 0, FL_SUBMENU},
         {"&Cascade", 0, CMD(110)},
         {"Close &all", 0, CMD(111)}, {0},
+    {"Loo&k", 0, 0, 0, FL_SUBMENU},
+        {"Windows 3.11", 0, CMD(140 + WIN311), FL_MENU_RADIO},
+        {"Windows 95", 0, CMD(140 + WIN95), FL_MENU_RADIO},
+        {"Windows XP", 0, CMD(140 + WINXP), FL_MENU_RADIO},
+        {"Mac System 7", 0, CMD(140 + MAC7), FL_MENU_RADIO},
+        {"NeXTSTEP", 0, CMD(140 + NEXT), FL_MENU_RADIO},
+        {"KDE 2", 0, CMD(140 + KDE2), FL_MENU_RADIO},
+        {"GNOME 1", 0, CMD(140 + GNOME1), FL_MENU_RADIO},
+        {"CDE / Motif", 0, CMD(140 + CDE), FL_MENU_RADIO},
+        {0},
     {"Lan&guage", 0, 0, 0, FL_SUBMENU},
         {"English", 0, CMD(130), FL_MENU_RADIO},
         {"Română", 0, CMD(131), FL_MENU_RADIO},
@@ -2099,13 +2449,14 @@ static Fl_Menu_Item MENU[] = {
 
 static const char *TOOLS[] = {"Accounts", "Register", "Reminders", "Reconcile", "Budget", "Report", "Graph"};
 static ToolButton *tool_buttons[NWIN];
+static Fl_Menu_Bar *menu_bar;
 
 static void apply_labels() {
     static vector<const char *> english;
     if (english.empty()) for (auto &m : MENU) english.push_back(m.text);
     for (size_t i = 0; i < english.size(); i++) {
         long id = (long)MENU[i].user_data();
-        if (id >= 130) { if (id == 130 + lang) MENU[i].set(); else MENU[i].clear(); }
+        if (id >= 130) { if (id == 130 + lang || id == 140 + look_id) MENU[i].set(); else MENU[i].clear(); }
         else if (english[i]) MENU[i].text = T(english[i]);
     }
     for (int i = 0; i < NWIN; i++) tool_buttons[i]->label(T(TOOLS[i]));
@@ -2142,11 +2493,23 @@ static void change_language(int l) {
     if (front >= 0) open_window(front);
     refresh_all();
     root->redraw();
-    fs::create_directories(language_file().parent_path());
-    std::ofstream o(language_file());
-    o << (lang == RO ? "ro" : lang == RU ? "ru" : "en") << '\n';
-    o.close();
-    if (!o) error(T("Could not write ") + language_file().string());
+    write_config("language", lang == RO ? "ro" : lang == RU ? "ru" : "en");
+}
+
+static void change_look(int l) {
+    look_id = l;
+    apply_look();
+    apply_labels();
+    menu_bar->color(look().menu);
+    root->redraw();
+    desk->redraw();
+    for (auto c : wins) if (c) c->redraw();
+    write_config("look", look().name);
+}
+static void load_look() {
+    string s = read_config("look");
+    for (int i = 0; i < NLOOKS; i++) if (s == LOOKS[i].name) look_id = i;
+    apply_look();
 }
 
 // Text fields use some Ctrl keys themselves, so look for menu shortcuts first.
@@ -2179,21 +2542,20 @@ int main(int argc, char **argv) {
     wins.assign(NWIN, nullptr);
 
     Fl::scheme("none");
-    Fl::background(192, 192, 192);
     Fl::background2(255, 255, 255);
     Fl::foreground(0, 0, 0);
-    Fl::set_color(FL_SELECTION_COLOR, 0, 0, 128);
+    load_look();
     FL_NORMAL_SIZE = 13;
     fl_message_title_default("Buzunar");
     Fl_Window::default_xclass("Buzunar");
 
     root = new Fl_Double_Window(1000, 700);
-    auto bar = new Fl_Menu_Bar(0, 0, 1000, 26);
-    bar->box(FL_THIN_UP_BOX);
-    bar->color(FL_WHITE);
-    bar->menu(MENU);
+    menu_bar = new Fl_Menu_Bar(0, 0, 1000, 26);
+    menu_bar->box(FL_THIN_UP_BOX);
+    menu_bar->color(look().menu);
+    menu_bar->menu(MENU);
     auto tools = new Fl_Group(0, 26, 1000, 62);
-    tools->box(FL_UP_BOX);
+    tools->box(FL_THIN_UP_BOX);
     for (int i = 0; i < NWIN; i++) tool_buttons[i] = new ToolButton(4 + 78 * i, 30, i, TOOLS[i]);
     apply_labels();
     tools->resizable(nullptr);
