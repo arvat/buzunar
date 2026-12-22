@@ -1001,14 +1001,20 @@ struct Child : Fl_Double_Window {
                 if (Fl::event_clicks()) { Fl::event_clicks(0); maximize(); mode = 0; }
                 else mode = 1;
             } else if (ex > w() - 16 && ey > h() - 16) mode = 2;
-            else { mode = 0; return Fl_Double_Window::handle(e); }
+            else {
+                // Keep the click even when no widget takes it (e.g. empty space
+                // between fields): otherwise FLTK passes it on to the window behind.
+                mode = 0;
+                Fl_Double_Window::handle(e);
+                return 1;
+            }
             dx = Fl::event_x_root() - (mode == 2 ? w() : x());
             dy = Fl::event_y_root() - (mode == 2 ? h() : y());
             return 1;
         }
         if (e == FL_ENTER || e == FL_MOVE) {
-            int r = Fl_Double_Window::handle(e);
-            if (Fl::event_y() >= 24) return r;
+            Fl_Double_Window::handle(e);
+            if (Fl::event_y() >= 24) return 1;      // the window behind must not see the mouse
             if (Fl::belowmouse() != this) Fl::belowmouse(this);
             int b = button_at(Fl::event_x(), Fl::event_y());
             const char *tip = b == CONTROL ? T("Close") : b == MINIMIZE ? T("Minimize")
@@ -1046,6 +1052,9 @@ struct Child : Fl_Double_Window {
 
 static void bring_to_front(Child *c) {
     active_child = c;
+    // FLTK gives mouse clicks to the last child of the desk, not to the window X
+    // shows on top, so keep the order of the children the same as on the screen.
+    desk->insert(*c, desk->children());
     if (c->shown()) XRaiseWindow(fl_display, fl_xid(c));
     for (auto w : wins) if (w) w->redraw();
 }
