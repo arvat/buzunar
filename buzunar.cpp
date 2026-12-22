@@ -1,0 +1,1786 @@
+// Buzunar - a Windows 3.11 style money manager for Linux / X Window System
+//
+// Author:  Arvat Vladimir
+// Install: sudo apt install g++ libfltk1.3-dev
+// Build:   g++ -O2 buzunar.cpp -o buzunar $(fltk-config --cxxflags --ldflags)
+// Run:     ./buzunar [path/to/buzunar.txt]
+// Default data file: ~/buzunar/buzunar.txt
+
+#include <FL/Fl.H>
+#include <FL/Fl_Box.H>
+#include <FL/Fl_Button.H>
+#include <FL/Fl_Choice.H>
+#include <FL/Fl_Double_Window.H>
+#include <FL/Fl_File_Chooser.H>
+#include <FL/Fl_Input.H>
+#include <FL/Fl_Menu_Bar.H>
+#include <FL/Fl_Tooltip.H>
+#include <FL/Fl_Table_Row.H>
+#include <FL/Fl_Text_Display.H>
+#include <FL/fl_ask.H>
+#include <FL/fl_draw.H>
+#include <FL/x.H>
+
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using std::string;
+using std::vector;
+namespace fs = std::filesystem;
+typedef long long Cents;
+typedef std::runtime_error Error;
+
+// --------------------------------------------------------------- languages
+enum { EN, RO, RU };
+static int lang = EN;
+
+static const struct { const char *en, *ro, *ru; } TEXTS[] = {
+    // menus
+    {"&File", "&Fișier", "&Файл"},
+    {"&New or open...", "&Nou sau deschide...", "&Создать или открыть..."},
+    {"&Reload from disk", "&Reîncarcă de pe disc", "&Перечитать с диска"},
+    {"&Backup copy...", "&Copie de rezervă...", "&Резервная копия..."},
+    {"E&xit", "&Ieșire", "&Выход"},
+    {"&Activities", "&Activități", "&Действия"},
+    {"&Register", "&Registru", "&Журнал"},
+    {"Re&concile", "Re&conciliere", "&Сверка"},
+    {"&Lists", "&Liste", "&Списки"},
+    {"&Accounts", "&Conturi", "&Счета"},
+    {"&Categories and budget", "Categorii și &buget", "&Категории и бюджет"},
+    {"&Reports", "&Rapoarte", "&Отчёты"},
+    {"&Income and expense", "&Venituri și cheltuieli", "&Доходы и расходы"},
+    {"&Graph", "&Grafic", "&График"},
+    {"&Window", "F&ereastră", "&Окно"},
+    {"&Cascade", "&Cascadă", "&Каскадом"},
+    {"Close &all", "Închide &toate", "&Закрыть все"},
+    {"Lan&guage", "Li&mbă", "&Язык"},
+    {"&Help", "Aj&utor", "&Справка"},
+    {"&About", "&Despre", "&О программе"},
+    // windows, toolbar and buttons
+    {"Accounts", "Conturi", "Счета"},
+    {"Register", "Registru", "Журнал"},
+    {"Reconcile", "Reconciliere", "Сверка"},
+    {"Budget", "Buget", "Бюджет"},
+    {"Report", "Raport", "Отчёт"},
+    {"Graph", "Grafic", "График"},
+    {"Categories and Budget", "Categorii și buget", "Категории и бюджет"},
+    {"Income and Expense Report", "Raport de venituri și cheltuieli", "Отчёт о доходах и расходах"},
+    {"Minimize", "Minimizează", "Свернуть"},
+    {"Maximize", "Maximizează", "Развернуть"},
+    {"Restore", "Restaurează", "Восстановить"},
+    {"Record", "Salvează", "Записать"},
+    {"Update", "Modifică", "Изменить"},
+    {"New", "Nou", "Новая"},
+    {"Delete", "Șterge", "Удалить"},
+    {"Add", "Adaugă", "Добавить"},
+    {"Open", "Deschide", "Открыть"},
+    {"Save", "Salvează", "Сохранить"},
+    {"Show", "Arată", "Показать"},
+    {"Save as text...", "Salvează ca text...", "Сохранить..."},
+    {"Finish", "Finalizează", "Завершить"},
+    {"Cancel", "Anulează", "Отмена"},
+    {"Close", "Închide", "Закрыть"},
+    // fields and columns
+    {"Account:", "Cont:", "Счёт:"},
+    {"Find:", "Caută:", "Поиск:"},
+    {"Date", "Data", "Дата"},
+    {"Num", "Nr.", "Номер"},
+    {"Payee", "Beneficiar / plătitor", "Получатель / плательщик"},
+    {"Category", "Categorie", "Категория"},
+    {"Payment", "Plată", "Расход"},
+    {"Deposit", "Încasare", "Приход"},
+    {"Payment (out)", "Plată (ieșire)", "Расход"},
+    {"Deposit (in)", "Încasare (intrare)", "Приход"},
+    {"Clr", "Ok", "Св."},
+    {"Balance", "Sold", "Остаток"},
+    {"Memo", "Notă", "Примечание"},
+    {"Account", "Cont", "Счёт"},
+    {"Opening", "Sold inițial", "Нач. остаток"},
+    {"Name", "Nume", "Название"},
+    {"Type", "Tip", "Тип"},
+    {"Actual", "Realizat", "Факт"},
+    {"Difference", "Diferență", "Разница"},
+    {"Monthly budget", "Buget lunar", "Бюджет в месяц"},
+    {"From", "De la", "С"},
+    {"to", "până la", "по"},
+    {"Amount", "Sumă", "Сумма"},
+    {"Bank statement balance:", "Sold din extrasul bancar:", "Остаток по выписке:"},
+    {"Click each item that appears on your bank statement:",
+     "Faceți clic pe fiecare operațiune din extrasul bancar:",
+     "Щёлкните каждую операцию, которая есть в банковской выписке:"},
+    {"(none)", "(niciuna)", "(нет)"},
+    {"income", "venit", "доход"},
+    {"expense", "cheltuială", "расход"},
+    {"transfer", "transfer", "перевод"},
+    {"Ending balance: ", "Sold final: ", "Конечный остаток: "},
+    {"Total: ", "Total: ", "Итого: "},
+    {"Cleared: ", "Confirmat: ", "Сверено: "},
+    {"     Difference: ", "     Diferență: ", "     Разница: "},
+    {"Data file: ", "Fișier de date: ", "Файл данных: "},
+    {"     Transactions: ", "     Tranzacții: ", "     Операций: "},
+    // report and graph
+    {"INCOME AND EXPENSE, ALL ACCOUNTS", "VENITURI ȘI CHELTUIELI, TOATE CONTURILE",
+     "ДОХОДЫ И РАСХОДЫ, ВСЕ СЧЕТА"},
+    {"INCOME", "VENITURI", "ДОХОДЫ"},
+    {"EXPENSES", "CHELTUIELI", "РАСХОДЫ"},
+    {"Total", "Total", "Итого"},
+    {"NET", "NET", "РАЗНИЦА"},
+    {"(no category)", "(fără categorie)", "(без категории)"},
+    {"Income", "Venituri", "Доходы"},
+    {"Expenses", "Cheltuieli", "Расходы"},
+    {"January", "Ianuarie", "Январь"}, {"February", "Februarie", "Февраль"},
+    {"March", "Martie", "Март"}, {"April", "Aprilie", "Апрель"}, {"May", "Mai", "Май"},
+    {"June", "Iunie", "Июнь"}, {"July", "Iulie", "Июль"}, {"August", "August", "Август"},
+    {"September", "Septembrie", "Сентябрь"}, {"October", "Octombrie", "Октябрь"},
+    {"November", "Noiembrie", "Ноябрь"}, {"December", "Decembrie", "Декабрь"},
+    {"Jan", "Ian", "Янв"}, {"Feb", "Feb", "Фев"}, {"Mar", "Mar", "Мар"}, {"Apr", "Apr", "Апр"},
+    {"Jun", "Iun", "Июн"}, {"Jul", "Iul", "Июл"}, {"Aug", "Aug", "Авг"}, {"Sep", "Sep", "Сен"},
+    {"Oct", "Oct", "Окт"}, {"Nov", "Noi", "Ноя"}, {"Dec", "Dec", "Дек"},
+    // questions and messages
+    {"Delete ", "Ștergeți: ", "Удалить: "},
+    {"Delete account ", "Ștergeți contul ", "Удалить счёт "},
+    {"Delete category ", "Ștergeți categoria ", "Удалить категорию "},
+    {"Replace ", "Înlocuiți fișierul ", "Заменить файл "},
+    {"Money manager", "Evidența banilor", "Учёт денег"},
+    {"Author: ", "Autor: ", "Автор: "},
+    {"Account reconciled.", "Contul a fost reconciliat.", "Счёт сверен."},
+    {"Save report", "Salvează raportul", "Сохранить отчёт"},
+    {"Save a backup copy", "Salvează o copie de rezervă", "Сохранить резервную копию"},
+    {"Open a ledger, or type a new name", "Deschideți un registru sau scrieți un nume nou",
+     "Откройте файл или введите новое имя"},
+    {"Not a valid amount: ", "Sumă incorectă: ", "Неверная сумма: "},
+    {"Use at most 2 decimal places: ", "Folosiți cel mult 2 zecimale: ",
+     "Не более 2 знаков после запятой: "},
+    {"Amount is too large: ", "Suma este prea mare: ", "Слишком большая сумма: "},
+    {"Date must be YYYY-MM-DD: ", "Data trebuie să fie AAAA-LL-ZZ: ", "Дата должна быть ГГГГ-ММ-ДД: "},
+    {"Enter one positive amount: a payment or a deposit.",
+     "Introduceți o singură sumă pozitivă: plată sau încasare.",
+     "Введите одну положительную сумму: расход или приход."},
+    {"Enter a payee.", "Introduceți beneficiarul sau plătitorul.", "Введите получателя или плательщика."},
+    {"Select a transaction first.", "Selectați mai întâi o tranzacție.", "Сначала выберите операцию."},
+    {"Select an account first.", "Selectați mai întâi un cont.", "Сначала выберите счёт."},
+    {"Select a category first.", "Selectați mai întâi o categorie.", "Сначала выберите категорию."},
+    {"Enter an account name.", "Introduceți numele contului.", "Введите название счёта."},
+    {"That account already exists.", "Acest cont există deja.", "Такой счёт уже есть."},
+    {"You need at least one account.", "Este necesar cel puțin un cont.", "Нужен хотя бы один счёт."},
+    {"This account has transactions, so it cannot be deleted.",
+     "Contul are tranzacții, deci nu poate fi șters.", "На счёте есть операции, его нельзя удалить."},
+    {"This category is in use, so it cannot be deleted.",
+     "Categoria este folosită, deci nu poate fi ștearsă.", "Категория используется, её нельзя удалить."},
+    {"Enter a name and a budget of zero or more.",
+     "Introduceți un nume și un buget de cel puțin zero.",
+     "Введите название и бюджет не меньше нуля."},
+    {"Enter the balance from your bank statement.", "Introduceți soldul din extrasul bancar.",
+     "Введите остаток из банковской выписки."},
+    {"There is still a difference of ", "Mai există o diferență de ", "Осталась разница: "},
+    {"The data file was changed by another program. Nothing was saved.\n"
+     "Use File > Reload from disk, then try again.",
+     "Fișierul de date a fost modificat de alt program. Nu s-a salvat nimic.\n"
+     "Folosiți Fișier > Reîncarcă de pe disc, apoi încercați din nou.",
+     "Файл данных изменён другой программой. Ничего не сохранено.\n"
+     "Выберите Файл > Перечитать с диска и повторите."},
+    {"The data file no longer exists.", "Fișierul de date nu mai există.", "Файла данных больше нет."},
+    {"That is your ledger file. Choose another name.",
+     "Acesta este fișierul dvs. de date. Alegeți alt nume.",
+     "Это ваш файл данных. Выберите другое имя."},
+    {"Cannot read ", "Nu se poate citi ", "Не удаётся прочитать "},
+    {"Error while reading ", "Eroare la citirea ", "Ошибка при чтении "},
+    {"Cannot write in ", "Nu se poate scrie în ", "Не удаётся записать в "},
+    {"Could not write ", "Nu s-a putut scrie ", "Не удалось записать "},
+    {"Cannot save: ", "Nu se poate salva: ", "Не удаётся сохранить: "},
+    {"\nLine ", "\nLinia ", "\nСтрока "},
+    {"duplicate account", "cont duplicat", "счёт повторяется"},
+    {"duplicate category", "categorie duplicată", "категория повторяется"},
+    {"type must be income, expense or transfer", "tipul trebuie să fie income, expense sau transfer",
+     "тип должен быть income, expense или transfer"},
+    {"cleared must be R or empty", "câmpul cleared trebuie să fie R sau gol",
+     "поле cleared должно быть R или пустым"},
+    {"unknown record or wrong number of fields", "înregistrare necunoscută sau număr greșit de câmpuri",
+     "неизвестная запись или неверное число полей"},
+    {"\nNo ACCOUNT line found.", "\nNu există nicio linie ACCOUNT.", "\nНет ни одной строки ACCOUNT."},
+    {"\nUnknown account: ", "\nCont necunoscut: ", "\nНеизвестный счёт: "},
+    // file dialog
+    {"Show:", "Tip:", "Тип:"},
+    {"Favorites", "Favorite", "Избранное"},
+    {"Add to Favorites", "Adaugă la favorite", "Добавить в избранное"},
+    {"Manage Favorites", "Gestionează favoritele", "Управление избранным"},
+    {"Filename:", "Fișier:", "Имя файла:"},
+    {"Preview", "Previzualizare", "Просмотр"},
+    {"Show hidden files", "Arată fișierele ascunse", "Скрытые файлы"},
+    {"New Directory?", "Dosar nou?", "Новая папка?"},
+    {"Create a new directory.", "Creează un dosar nou.", "Создать папку."},
+    {"My Computer", "Calculatorul meu", "Мой компьютер"},
+    {"All Files (*)", "Toate fișierele (*)", "Все файлы (*)"},
+    {"Custom Filter", "Filtru propriu", "Свой фильтр"},
+};
+// Names used in a new data file. They are data, so they are never translated.
+static const char *STANDARD[] = {
+    "Checking", "Salary", "Interest", "Other Income", "Groceries", "Housing", "Utilities",
+    "Transport", "Health", "Dining", "Clothing", "Leisure", "Charity", "Other Expense", "Transfer"};
+
+static const char *T(const char *en) {
+    if (lang != EN)
+        for (auto &t : TEXTS)
+            if (!strcmp(t.en, en)) return lang == RO ? t.ro : t.ru;
+#ifdef CHECK_TR
+    if (lang != EN && *en) fprintf(stderr, "UNTRANSLATED [%s]\n", en);
+#endif
+    return en;
+}
+
+// The language is kept in ~/.config/buzunar/language (plain text).
+static fs::path language_file() {
+    const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+    return (x && *x ? fs::path(x) : fs::path(h ? h : ".") / ".config") / "buzunar" / "language";
+}
+static void load_language() {
+    string s;
+    std::ifstream in(language_file());
+    if (!(in >> s))
+        for (const char *v : {"LC_ALL", "LC_MESSAGES", "LANG"})
+            if (const char *e = getenv(v)) if (*e) { s = e; break; }
+    lang = s.compare(0, 2, "ro") == 0 ? RO : s.compare(0, 2, "ru") == 0 ? RU : EN;
+}
+
+// ------------------------------------------------------------- text helpers
+static string trim(const string &s) {
+    size_t a = s.find_first_not_of(" \t\r\n");
+    return a == string::npos ? "" : s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
+}
+
+static string lower(const string &s) {
+    string o(s.size() * 3 + 1, 0);
+    o.resize(fl_utf_tolower((const unsigned char *)s.c_str(), (int)s.size(), &o[0]));
+    return o;
+}
+
+// Accepts 1234.56, 1234,56, 1,234.56, 1.234,56 and 1 234,56.
+static Cents parse_money(const string &text) {
+    string s;
+    for (size_t i = 0; i < text.size(); i++) {
+        if (!text.compare(i, 2, "\xC2\xA0")) i++;                 // no-break space
+        else if (!strchr(" \t\r\n", text[i])) s += text[i];
+    }
+    if (s.empty()) return 0;
+    string bad = T("Not a valid amount: ") + s;
+    bool neg = s[0] == '-';
+    if (s[0] == '-' || s[0] == '+') s.erase(0, 1);
+    size_t dot = s.rfind('.'), comma = s.rfind(','), dec = string::npos;
+    if (dot != string::npos && comma != string::npos) dec = std::max(dot, comma);
+    else if (dot != string::npos && s.find('.') == dot) dec = dot;
+    else if (comma != string::npos && s.find(',') == comma && s.size() - comma <= 3) dec = comma;
+    string whole = s.substr(0, dec), part = dec == string::npos ? "" : s.substr(dec + 1), digits;
+    char group = 0;
+    size_t run = 0;
+    for (char c : whole) {
+        if (c == '.' || c == ',') {
+            if ((group && (c != group || run != 3)) || !run || run > 3 ||
+                (dec != string::npos && c == s[dec])) throw Error(bad);
+            group = c;
+            run = 0;
+        } else if (c >= '0' && c <= '9') { digits += c; run++; }
+        else throw Error(bad);
+    }
+    if ((group && run != 3) || digits.size() + part.size() == 0 ||
+        part.find_first_not_of("0123456789") != string::npos) throw Error(bad);
+    if (part.size() > 2) throw Error(T("Use at most 2 decimal places: ") + s);
+    if (digits.size() > 12) throw Error(T("Amount is too large: ") + s);
+    part.resize(2, '0');
+    Cents v = atoll((digits + part).c_str());
+    return neg ? -v : v;
+}
+
+// The data file always uses 1234.56. The screen follows the language.
+enum { FOR_FILE, FOR_EDIT, FOR_SCREEN };
+static string money(Cents v, int how = FOR_SCREEN) {
+    Cents a = v < 0 ? -v : v;
+    string s = std::to_string(a / 100);
+    const char *sep = lang == RO ? "." : lang == RU ? "\xC2\xA0" : ",";
+    if (how == FOR_SCREEN) for (int i = (int)s.size() - 3; i > 0; i -= 3) s.insert(i, sep);
+    char part[8];
+    snprintf(part, sizeof part, "%c%02d", how == FOR_FILE || lang == EN ? '.' : ',', (int)(a % 100));
+    return (v < 0 ? "-" : "") + s + part;
+}
+
+static int month_days(int y, int m) {
+    static const int d[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    return m == 2 && ((y % 4 == 0 && y % 100) || y % 400 == 0) ? 29 : d[m - 1];
+}
+
+static string ymd(int y, int m, int d) {
+    char b[40];
+    snprintf(b, sizeof b, "%04d-%02d-%02d", y, m, d);
+    return b;
+}
+
+static string parse_date(const string &text) {
+    string s = trim(text);
+    bool ok = s.size() == 10 && s[4] == '-' && s[7] == '-';
+    for (int i = 0; ok && i < 10; i++)
+        if (i != 4 && i != 7 && (s[i] < '0' || s[i] > '9')) ok = false;
+    if (ok) {
+        int y = atoi(s.c_str()), m = atoi(s.c_str() + 5), d = atoi(s.c_str() + 8);
+        ok = y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= month_days(y, m);
+    }
+    if (!ok) throw Error(T("Date must be YYYY-MM-DD: ") + s);
+    return s;
+}
+
+static tm now() {
+    time_t t = time(nullptr);
+    return *localtime(&t);
+}
+static int this_year() { return now().tm_year + 1900; }
+static string today() { tm t = now(); return ymd(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday); }
+
+static const char *MONTHS[] = {"January", "February", "March", "April", "May", "June", "July",
+                               "August", "September", "October", "November", "December"};
+
+static string escape(const string &s) {
+    string o;
+    for (char c : s) {
+        if (c == '\\') o += "\\\\";
+        else if (c == '|') o += "\\|";
+        else if (c == '\n') o += "\\n";
+        else if (c != '\r') o += c;
+    }
+    return o;
+}
+
+static vector<string> split_fields(const string &line) {
+    vector<string> f;
+    string cur;
+    for (size_t i = 0; i < line.size(); i++) {
+        if (line[i] == '\\' && i + 1 < line.size()) {
+            i++;
+            cur += line[i] == 'n' ? '\n' : line[i];
+        } else if (line[i] == '|') {
+            f.push_back(trim(cur));
+            cur.clear();
+        } else cur += line[i];
+    }
+    f.push_back(trim(cur));
+    return f;
+}
+
+// --------------------------------------------------------------- data layer
+struct Txn {
+    int id = 0;
+    string date, account, num, payee, category;
+    Cents amount = 0;
+    bool cleared = false;
+    string memo, address;
+};
+struct Account { string name; Cents opening; };
+struct Category { string name, kind; Cents budget; };
+typedef std::map<string, Cents> Totals;
+
+static const vector<string> HEADER = {
+    "# Buzunar data file (UTF-8 plain text)",
+    "# ACCOUNT  | name | opening balance",
+    "# CATEGORY | name | income, expense or transfer | monthly budget",
+    "# TXN | date | account | number | payee | category | amount | cleared | memo | address",
+    "# Money out is negative. Inside a field: \\| is a pipe, \\n a new line, \\\\ a backslash."};
+
+struct Ledger {
+    string path;
+    vector<Account> accounts;
+    vector<Category> categories;
+    vector<Txn> txns;
+    vector<string> comments;
+    string stamp;
+
+    static int next_id() { static int n = 0; return ++n; }
+
+    static string file_stamp(const string &p) {
+        struct stat s;
+        if (stat(p.c_str(), &s)) return "";
+        std::ostringstream o;
+        o << s.st_mtim.tv_sec << '.' << s.st_mtim.tv_nsec << ' ' << s.st_size << ' ' << s.st_ino;
+        return o.str();
+    }
+
+    Account *account(const string &n) {
+        for (auto &a : accounts) if (a.name == n) return &a;
+        return nullptr;
+    }
+    Category *category(const string &n) {
+        for (auto &c : categories) if (c.name == n) return &c;
+        return nullptr;
+    }
+    Txn *txn(int id) {
+        for (auto &t : txns) if (t.id == id) return &t;
+        return nullptr;
+    }
+
+    static Ledger open(const string &file) {
+        Ledger l;
+        l.path = fs::weakly_canonical(fs::absolute(file)).string();
+        if (fs::exists(l.path)) { l.load(); return l; }
+        for (size_t i = 0; i < std::size(STANDARD); i++) {
+            string n = STANDARD[i];
+            if (i == 0) l.accounts.push_back({n, 0});
+            else l.categories.push_back({n, i <= 3 ? "income" : i + 1 < std::size(STANDARD) ? "expense" : "transfer", 0});
+        }
+        l.save();
+        return l;
+    }
+
+    void load() {
+        stamp = file_stamp(path);
+        std::ifstream in(path);
+        if (!in || !fs::is_regular_file(path)) throw Error(T("Cannot read ") + path);
+        string line;
+        for (int no = 1; std::getline(in, line); no++) {
+            string s = trim(line);
+            if (s.empty()) continue;
+            if (s[0] == '#') {
+                if (s == "# Pocket Ledger data file (UTF-8 plain text)") continue;   // old name
+                if (std::find(HEADER.begin(), HEADER.end(), s) == HEADER.end()) comments.push_back(s);
+                continue;
+            }
+            vector<string> p = split_fields(line);
+            try {
+                if (p[0] == "ACCOUNT" && p.size() == 3 && !p[1].empty()) {
+                    if (account(p[1])) throw Error(T("duplicate account"));
+                    accounts.push_back({p[1], parse_money(p[2])});
+                } else if (p[0] == "CATEGORY" && p.size() == 4 && !p[1].empty()) {
+                    if (category(p[1])) throw Error(T("duplicate category"));
+                    if (p[2] != "income" && p[2] != "expense" && p[2] != "transfer")
+                        throw Error(T("type must be income, expense or transfer"));
+                    categories.push_back({p[1], p[2], parse_money(p[3])});
+                } else if (p[0] == "TXN" && p.size() == 10) {
+                    if (!p[7].empty() && p[7] != "R") throw Error(T("cleared must be R or empty"));
+                    txns.push_back({next_id(), parse_date(p[1]), p[2], p[3], p[4], p[5],
+                                    parse_money(p[6]), p[7] == "R", p[8], p[9]});
+                } else throw Error(T("unknown record or wrong number of fields"));
+            } catch (const Error &e) {
+                throw Error(path + T("\nLine ") + std::to_string(no) + ": " + e.what());
+            }
+        }
+        if (in.bad()) throw Error(T("Error while reading ") + path);
+        if (accounts.empty()) throw Error(path + T("\nNo ACCOUNT line found."));
+        for (auto &t : txns) {
+            if (!account(t.account))
+                throw Error(path + "\nTXN " + t.date + " " + t.payee + T("\nUnknown account: ") + t.account);
+            if (!t.category.empty() && !category(t.category))
+                categories.push_back({t.category, t.amount > 0 ? "income" : "expense", 0});
+        }
+        sort();
+    }
+
+    void sort() {
+        std::stable_sort(txns.begin(), txns.end(),
+                         [](const Txn &a, const Txn &b) { return a.date < b.date; });
+    }
+
+    void save() {
+        sort();
+        std::ostringstream o;
+        for (auto &h : HEADER) o << h << '\n';
+        for (auto &c : comments) o << c << '\n';
+        o << '\n';
+        for (auto &a : accounts)
+            o << "ACCOUNT | " << escape(a.name) << " | " << money(a.opening, FOR_FILE) << '\n';
+        o << '\n';
+        for (auto &c : categories)
+            o << "CATEGORY | " << escape(c.name) << " | " << c.kind << " | "
+              << money(c.budget, FOR_FILE) << '\n';
+        o << '\n';
+        for (auto &t : txns)
+            o << "TXN | " << t.date << " | " << escape(t.account) << " | " << escape(t.num) << " | "
+              << escape(t.payee) << " | " << escape(t.category) << " | " << money(t.amount, FOR_FILE)
+              << " | " << (t.cleared ? "R" : "") << " | " << escape(t.memo) << " | "
+              << escape(t.address) << '\n';
+        string data = o.str();
+
+        // Write a temporary file first, so a crash cannot damage the ledger.
+        fs::path dir = fs::path(path).parent_path();
+        fs::create_directories(dir);
+        string tmp = (dir / ".ledger-XXXXXX").string();
+        int fd = mkstemp(&tmp[0]);
+        if (fd < 0) throw Error(T("Cannot write in ") + dir.string() + ": " + strerror(errno));
+        bool ok = true;
+        for (size_t done = 0; ok && done < data.size();) {
+            ssize_t n = write(fd, data.data() + done, data.size() - done);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) ok = false; else done += n;
+        }
+        struct stat st;
+        if (ok && !stat(path.c_str(), &st)) ok = !fchmod(fd, st.st_mode & 07777);
+        if (ok) ok = !fsync(fd);
+        int err = errno;
+        if (close(fd) && ok) { ok = false; err = errno; }
+        try {
+            if (!ok) throw Error(string(T("Cannot save: ")) + strerror(err));
+            if (fs::exists(path))
+                fs::copy_file(path, path + ".bak", fs::copy_options::overwrite_existing);
+            fs::rename(tmp, path);
+        } catch (...) {
+            unlink(tmp.c_str());
+            throw;
+        }
+        stamp = file_stamp(path);
+    }
+
+    Cents balance(const string &name, const string &upto = "9999-12-31") {
+        Cents b = account(name)->opening;
+        for (auto &t : txns) if (t.account == name && t.date <= upto) b += t.amount;
+        return b;
+    }
+
+    // A refund lowers its expense category. Transfers are left out.
+    void totals(const string &from, const string &to, Totals &income, Totals &expense) {
+        for (auto &t : txns) {
+            if (t.date < from || t.date > to) continue;
+            Category *c = category(t.category);
+            string kind = c ? c->kind : t.amount > 0 ? "income" : "expense";
+            string name = c ? t.category : T("(no category)");
+            if (kind == "income") income[name] += t.amount;
+            else if (kind == "expense") expense[name] -= t.amount;
+        }
+    }
+};
+
+static Cents sum(const Totals &t) {
+    Cents s = 0;
+    for (auto &x : t) s += x.second;
+    return s;
+}
+
+// ---------------------------------------------------------------- app state
+static const Fl_Color NAVY = fl_rgb_color(0, 0, 128), DESKTOP = fl_rgb_color(32, 136, 240),
+                      GREEN = fl_rgb_color(0, 128, 0),
+                      RED = fl_rgb_color(190, 0, 0), STRIPE = fl_rgb_color(228, 240, 228);
+static Ledger led;
+static string cur_acct;     // the account shown in all windows
+
+struct Child;
+static vector<Child *> wins;
+static Child *active_child = nullptr;
+static Fl_Window *desk;
+static Fl_Double_Window *root;
+static Fl_Box *status;
+
+static void refresh_all();
+static void bring_to_front(Child *c);
+enum { ACCOUNTS, REGISTER, RECONCILE, BUDGET, REPORT, GRAPH, NWIN };
+static void open_window(int which);
+static void layout_icons();
+static void activate_next();
+
+// FLTK gives '@' (and '&' in menus) a special meaning in labels.
+static string lbl(const string &s, bool menu = false) {
+    string o;
+    for (char c : s) {
+        o += c;
+        if (c == '@' || (menu && c == '&')) o += c;
+    }
+    return o;
+}
+
+static void error(const string &m) { fl_close = T("Close");
+    fl_alert("%s", lbl(m).c_str()); }
+static bool confirm(const string &m) { return fl_choice("%s", T("Cancel"), "OK", nullptr, lbl(m).c_str()) == 1; }
+
+// Apply a change and save it. Returns true once it is on disk.
+static bool commit(const std::function<void()> &change) {
+    if (Ledger::file_stamp(led.path) != led.stamp) {
+        error(T("The data file was changed by another program. Nothing was saved.\n"
+                "Use File > Reload from disk, then try again."));
+        return false;
+    }
+    Ledger before = led;
+    string before_acct = cur_acct;
+    change();
+    try {
+        led.save();
+    } catch (const std::exception &e) {
+        led = before;
+        cur_acct = before_acct;
+        error(e.what());
+        refresh_all();
+        return false;
+    }
+    refresh_all();
+    return true;
+}
+
+// Run an action and show any Error as a message box.
+static void on(Fl_Widget *w, std::function<void()> f) {
+    w->callback([](Fl_Widget *, void *p) {
+        try { (*(std::function<void()> *)p)(); }
+        catch (const std::exception &e) { error(e.what()); }
+    }, new std::function<void()>(std::move(f)));
+}
+
+// ------------------------------------------------------------------ widgets
+struct Choice : Fl_Choice {
+    vector<string> names, labels;
+    vector<Fl_Menu_Item> items;
+    Choice(int x, int y, int w, int h, const char *l = nullptr) : Fl_Choice(x, y, w, h, l) {}
+    void set(const vector<string> &n) {
+        if (n == names) return;
+        string cur = get();
+        names = n;
+        labels.clear();
+        for (auto &s : names) labels.push_back(s.empty() ? T("(none)") : lbl(s, true));
+        items.assign(names.size() + 1, Fl_Menu_Item());
+        memset((void *)items.data(), 0, items.size() * sizeof(Fl_Menu_Item));
+        for (size_t i = 0; i < names.size(); i++) {
+            items[i].text = labels[i].c_str();
+            items[i].labelsize_ = FL_NORMAL_SIZE;
+        }
+        menu(items.data());
+        pick(cur);
+    }
+    string get() const { return value() < 0 || value() >= (int)names.size() ? "" : names[value()]; }
+    void pick(const string &s) {
+        auto i = std::find(names.begin(), names.end(), s);
+        value(i == names.end() ? (names.empty() ? -1 : 0) : int(i - names.begin()));
+        redraw();
+    }
+};
+
+struct Column { const char *title; int width; Fl_Align align; };
+
+struct Table : Fl_Table_Row {
+    struct Row { vector<string> cells; int id = 0; Fl_Color color = FL_BLACK; };
+    vector<Column> columns;
+    vector<Row> data;
+    int flex, selected = -1;
+    bool stripes = false;
+    std::function<void(int)> click, twice;
+
+    Table(int x, int y, int w, int h, vector<Column> c, int flex)
+        : Fl_Table_Row(x, y, w, h), columns(std::move(c)), flex(flex) {
+        end();
+        type(SELECT_SINGLE);
+        box(FL_DOWN_FRAME);     // a filled box would hide the scrollbar
+        color(FL_WHITE);
+        cols((int)columns.size());
+        col_header(1);
+        col_header_height(22);
+        when(FL_WHEN_RELEASE);
+        fit();
+        on(this, [this] {
+            if (Fl::event() != FL_RELEASE) return;      // FLTK also calls this on press
+            if (callback_context() != CONTEXT_CELL || callback_row() >= (int)data.size()) return;
+            selected = callback_row();
+            bool dbl = Fl::event_clicks() > 0;
+            if (dbl && twice) twice(selected);
+            else if (click) click(selected);
+        });
+    }
+    void fit() {
+        int rest = w() - 22;
+        for (int i = 0; i < (int)columns.size(); i++)
+            if (i != flex) { col_width(i, columns[i].width); rest -= columns[i].width; }
+        col_width(flex, std::max(60, rest));
+    }
+    void resize(int x, int y, int w, int h) override { Fl_Table_Row::resize(x, y, w, h); fit(); }
+    void set(vector<Row> d, bool to_end = false) {
+        int keep = selected >= 0 && selected < (int)data.size() ? data[selected].id : 0;
+        data = std::move(d);
+        rows((int)data.size());
+        row_height_all(21);
+        unselect();
+        for (int i = 0; keep && i < (int)data.size(); i++)
+            if (data[i].id == keep) { selected = i; select_row(i); }
+        if (to_end && selected < 0 && !data.empty()) row_position((int)data.size() - 1);
+        redraw();
+    }
+    void unselect() { selected = -1; select_all_rows(0); redraw(); }
+    void draw_cell(TableContext c, int R, int C, int X, int Y, int W, int H) override {
+        if (c == CONTEXT_COL_HEADER) {
+            fl_push_clip(X, Y, W, H);
+            fl_draw_box(FL_THIN_UP_BOX, X, Y, W, H, FL_GRAY);
+            fl_font(FL_HELVETICA_BOLD, FL_NORMAL_SIZE);
+            fl_color(FL_BLACK);
+            fl_draw(T(columns[C].title), X + 4, Y, W - 8, H, columns[C].align, nullptr, 0);
+            fl_pop_clip();
+        } else if (c == CONTEXT_CELL && R < (int)data.size()) {
+            bool sel = row_selected(R);
+            fl_push_clip(X, Y, W, H);
+            fl_color(sel ? NAVY : stripes && R % 2 ? STRIPE : FL_WHITE);
+            fl_rectf(X, Y, W, H);
+            fl_color(fl_rgb_color(192, 192, 192));
+            fl_line(X + W - 1, Y, X + W - 1, Y + H);
+            fl_font(FL_HELVETICA, FL_NORMAL_SIZE);
+            fl_color(sel ? FL_WHITE : data[R].color);
+            if (C < (int)data[R].cells.size())
+                fl_draw(data[R].cells[C].c_str(), X + 4, Y, W - 8, H, columns[C].align, nullptr, 0);
+            fl_pop_clip();
+        }
+    }
+};
+
+// A window inside the main window, as in Windows 3.x.
+enum { MOVE_X = 1, MOVE_Y = 2, GROW_X = 4, GROW_Y = 8 };
+
+struct Child : Fl_Double_Window {
+    struct Anchor { Fl_Widget *w; int how, x, y, W, H; };
+    vector<Anchor> anchors;
+    string caption;
+    int w0, h0, mode = 0, dx = 0, dy = 0;
+    int nx = 0, ny = 0, nw = 0, nh = 0;
+    bool maximized = false, minimized = false;
+    int which = 0, pressed = 0;      // pressed: title bar button held down
+    bool inside = false;
+
+    Child(const char *t, int W, int H) : Fl_Double_Window(0, 0, W, H), caption(T(t)), w0(W), h0(H) {
+        box(FL_UP_BOX);
+        resizable(nullptr);
+    }
+    virtual void refresh() = 0;
+
+    template <class T> T *put(T *w, int how = 0) {
+        anchors.push_back({w, how, w->x(), w->y(), w->w(), w->h()});
+        return w;
+    }
+    Fl_Button *button(int x, int y, int w, const char *t, std::function<void()> f, int how = 0) {
+        auto b = put(new Fl_Button(x, y, w, 26, *t == '@' ? t : T(t)), how);
+        b->labelfont(FL_HELVETICA_BOLD);
+        on(b, std::move(f));
+        return b;
+    }
+    Fl_Input *input(int x, int y, int w, const char *t, int how = 0, Fl_Align a = FL_ALIGN_LEFT) {
+        auto i = put(new Fl_Input(x, y, w, 24, T(t)), how);
+        i->align(a);
+        return i;
+    }
+    Fl_Box *text(int x, int y, int w, int h, const char *t, int how = 0,
+                 Fl_Align a = FL_ALIGN_LEFT, bool bold = false) {
+        auto b = put(new Fl_Box(x, y, w, h, T(t)), how);
+        b->align(a | FL_ALIGN_INSIDE);
+        if (bold) b->labelfont(FL_HELVETICA_BOLD);
+        return b;
+    }
+    Choice *account_picker() {
+        auto c = put(new Choice(75, 36, 170, 24, T("Account:")));
+        on(c, [c] { cur_acct = c->get(); refresh_all(); });
+        return c;
+    }
+    static void sync(Choice *c) {
+        vector<string> n;
+        for (auto &a : led.accounts) n.push_back(a.name);
+        c->set(n);
+        c->pick(cur_acct);
+    }
+    static vector<string> category_names() {
+        vector<string> n{""};
+        for (auto &c : led.categories) n.push_back(c.name);
+        return n;
+    }
+
+    void resize(int X, int Y, int W, int H) override {
+        Fl_Double_Window::resize(X, Y, W, H);
+        int ex = W - w0, ey = H - h0;
+        for (auto &a : anchors)
+            a.w->resize(a.x + (a.how & MOVE_X ? ex : 0), a.y + (a.how & MOVE_Y ? ey : 0),
+                        a.W + (a.how & GROW_X ? ex : 0), a.H + (a.how & GROW_Y ? ey : 0));
+        redraw();
+    }
+    void maximize() {
+        if (!maximized) { nx = x(); ny = y(); nw = w(); nh = h(); }
+        maximized = !maximized;
+        if (maximized) resize(0, 0, std::max(w0, desk->w()), std::max(h0, desk->h()));
+        else resize(nx, ny, nw, nh);
+    }
+    ~Child() { Fl::remove_timeout(menu_timer, this); }
+    void close() { hide(); minimized = false; activate_next(); }
+    void minimize() { hide(); minimized = true; layout_icons(); activate_next(); }
+
+    // Title bar buttons, drawn like Windows 3.11: 18 x 18 pixels, black lines between.
+    enum { NONE, CONTROL, MINIMIZE, MAXIMIZE };
+    int button_x(int b) const { return b == CONTROL ? 4 : b == MINIMIZE ? w() - 41 : w() - 22; }
+    int button_at(int ex, int ey) const {
+        if (ey >= 4 && ey < 22)
+            for (int b : {CONTROL, MINIMIZE, MAXIMIZE})
+                if (ex >= button_x(b) && ex < button_x(b) + 18) return b;
+        return NONE;
+    }
+    void draw_button(int b) {
+        const Fl_Color grey = fl_rgb_color(192, 192, 192), dark = fl_rgb_color(128, 128, 128);
+        int X = button_x(b), Y = 4;
+        bool down = pressed == b && inside;
+        fl_color(grey);
+        fl_rectf(X, Y, 18, 18);
+        if (b == CONTROL) {              // flat box with a small white bar and its shadow
+            fl_color(down ? FL_BLACK : grey);
+            fl_rectf(X, Y, 18, 18);
+            fl_color(dark);
+            fl_rectf(X + 6, Y + 8, 8, 3);
+            fl_color(down ? FL_WHITE : FL_BLACK);
+            fl_rectf(X + 5, Y + 7, 8, 3);
+            fl_color(down ? FL_BLACK : FL_WHITE);
+            fl_rectf(X + 6, Y + 8, 6, 1);
+            return;
+        }
+        if (down) {
+            fl_color(dark);
+            fl_rectf(X, Y, 18, 1);
+            fl_rectf(X, Y, 1, 18);
+        } else {
+            fl_color(FL_WHITE);
+            fl_rectf(X, Y, 18, 1);
+            fl_rectf(X, Y, 1, 18);
+            fl_color(dark);
+            fl_rectf(X, Y + 17, 18, 1);
+            fl_rectf(X + 17, Y, 1, 18);
+            fl_rectf(X + 1, Y + 16, 16, 1);
+            fl_rectf(X + 16, Y + 1, 1, 16);
+        }
+        fl_color(FL_BLACK);
+        int cx = X + 8 + down, cy = Y + down;
+        auto up = [&](int y) { for (int i = 0; i < 4; i++) fl_rectf(cx - i, cy + y + i, 2 * i + 1, 1); };
+        auto dn = [&](int y) { for (int i = 0; i < 4; i++) fl_rectf(cx - 3 + i, cy + y + i, 7 - 2 * i, 1); };
+        if (b == MINIMIZE) dn(7);
+        else if (!maximized) up(7);
+        else { up(3); dn(10); }
+    }
+
+    // One click on the control box opens this menu, a double click closes the window.
+    static void menu_timer(void *p) { ((Child *)p)->control_menu(); }
+    void control_menu() {
+        Fl_Menu_Item m[] = {{T("Restore"), 0, 0, 0, maximized ? 0 : FL_MENU_INACTIVE},
+                            {T("Minimize"), 0, 0, 0},
+                            {T("Maximize"), 0, 0, 0, FL_MENU_DIVIDER | (maximized ? FL_MENU_INACTIVE : 0)},
+                            {T("Close"), 0, 0, 0}, {0}};
+        // popup() wants a position relative to the window of the last event
+        int X = x_root() + 4 - (Fl::event_x_root() - Fl::event_x());
+        int Y = y_root() + 23 - (Fl::event_y_root() - Fl::event_y());
+        const Fl_Menu_Item *i = m->popup(X, Y);
+        if (!i) return;
+        if (i == m + 1) minimize();
+        else if (i == m + 3) close();
+        else maximize();
+    }
+
+    void draw() override {
+        Fl_Double_Window::draw();
+        fl_color(FL_BLACK);
+        fl_rectf(3, 3, w() - 6, 20);
+        fl_color(active_child == this ? NAVY : fl_rgb_color(128, 128, 128));
+        fl_rectf(23, 4, w() - 65, 18);
+        fl_font(FL_HELVETICA_BOLD, FL_NORMAL_SIZE);
+        fl_color(FL_WHITE);
+        fl_draw(caption.c_str(), 26, 4, w() - 71, 18, FL_ALIGN_CENTER | FL_ALIGN_CLIP, nullptr, 0);
+        for (int b : {CONTROL, MINIMIZE, MAXIMIZE}) draw_button(b);
+        fl_color(fl_rgb_color(128, 128, 128));
+        for (int i = 4; i <= 12; i += 4) fl_line(w() - 4 - i, h() - 5, w() - 5, h() - 4 - i);
+    }
+    int handle(int e) override {
+        if (e == FL_PUSH) {
+            bring_to_front(this);
+            int ex = Fl::event_x(), ey = Fl::event_y();
+            pressed = NONE;
+            if (int b = button_at(ex, ey)) {
+                Fl::remove_timeout(menu_timer, this);
+                if (b == CONTROL && Fl::event_clicks()) { Fl::event_clicks(0); mode = 0; close(); return 1; }
+                pressed = b;
+                inside = true;
+                mode = 3;
+                redraw();
+                return 1;
+            }
+            if (ey < 24) {
+                if (Fl::event_clicks()) { Fl::event_clicks(0); maximize(); mode = 0; }
+                else mode = 1;
+            } else if (ex > w() - 16 && ey > h() - 16) mode = 2;
+            else { mode = 0; return Fl_Double_Window::handle(e); }
+            dx = Fl::event_x_root() - (mode == 2 ? w() : x());
+            dy = Fl::event_y_root() - (mode == 2 ? h() : y());
+            return 1;
+        }
+        if (e == FL_ENTER || e == FL_MOVE) {
+            int r = Fl_Double_Window::handle(e);
+            if (Fl::event_y() >= 24) return r;
+            if (Fl::belowmouse() != this) Fl::belowmouse(this);
+            int b = button_at(Fl::event_x(), Fl::event_y());
+            const char *tip = b == CONTROL ? nullptr : b == MINIMIZE ? T("Minimize")
+                              : b == MAXIMIZE ? T(maximized ? "Restore" : "Maximize") : nullptr;
+            Fl_Tooltip::enter_area(this, button_x(b ? b : CONTROL), 4, 18, 18, tip);
+            return 1;
+        }
+        if (e == FL_DRAG && mode == 3) {
+            bool in = button_at(Fl::event_x(), Fl::event_y()) == pressed;
+            if (in != inside) { inside = in; redraw(); }
+            return 1;
+        }
+        if (e == FL_RELEASE && mode == 3) {
+            int b = inside ? pressed : NONE;
+            mode = pressed = 0;
+            redraw();
+            if (b == CONTROL) Fl::add_timeout(0.3, menu_timer, this);
+            else if (b == MINIMIZE) minimize();
+            else if (b == MAXIMIZE) maximize();
+            return 1;
+        }
+        if (e == FL_DRAG && mode) {
+            int X = Fl::event_x_root() - dx, Y = Fl::event_y_root() - dy;
+            if (maximized) return 1;
+            if (mode == 1)
+                position(std::min(std::max(X, 60 - w()), desk->w() - 60),
+                         std::min(std::max(Y, 0), std::max(0, desk->h() - 28)));
+            else resize(x(), y(), std::max(w0, X), std::max(h0, Y));
+            return 1;
+        }
+        if (e == FL_RELEASE && mode) { mode = 0; return 1; }
+        return Fl_Double_Window::handle(e);
+    }
+};
+
+static void bring_to_front(Child *c) {
+    active_child = c;
+    if (c->shown()) XRaiseWindow(fl_display, fl_xid(c));
+    for (auto w : wins) if (w) w->redraw();
+}
+
+static bool has_account_txns(const string &n) {
+    for (auto &t : led.txns) if (t.account == n) return true;
+    return false;
+}
+
+// ----------------------------------------------------------------- register
+struct Register : Child {
+    Choice *pick, *cat;
+    Fl_Input *find, *date, *num, *payee, *out, *in, *memo;
+    Fl_Box *total;
+    Fl_Button *rec;
+    Table *table;
+    int editing = 0;
+    string shown_acct;
+
+    Register() : Child("Register", 860, 500) {
+        pick = account_picker();
+        find = input(300, 36, 150, "Find:");
+        find->when(FL_WHEN_CHANGED);
+        on(find, [this] { refresh(); });
+        total = text(470, 36, 378, 24, "", GROW_X, FL_ALIGN_RIGHT, true);
+        table = put(new Table(12, 70, 836, 306,
+            {{"Date", 90, FL_ALIGN_LEFT}, {"Num", 60, FL_ALIGN_LEFT}, {"Payee", 180, FL_ALIGN_LEFT},
+             {"Category", 120, FL_ALIGN_LEFT}, {"Payment", 95, FL_ALIGN_RIGHT},
+             {"Clr", 34, FL_ALIGN_CENTER}, {"Deposit", 95, FL_ALIGN_RIGHT},
+             {"Balance", 105, FL_ALIGN_RIGHT}}, 2), GROW_X | GROW_Y);
+        table->stripes = true;
+        table->click = [this](int r) { edit(table->data[r].id); };
+        const int A = FL_ALIGN_TOP_LEFT;
+        date = input(12, 402, 100, "Date", MOVE_Y, A);
+        num = input(120, 402, 70, "Num", MOVE_Y, A);
+        payee = input(198, 402, 390, "Payee", MOVE_Y | GROW_X, A);
+        out = input(596, 402, 122, "Payment (out)", MOVE_Y | MOVE_X, A);
+        in = input(726, 402, 122, "Deposit (in)", MOVE_Y | MOVE_X, A);
+        cat = put(new Choice(12, 454, 178, 24, T("Category")), MOVE_Y);
+        cat->align(A);
+        memo = input(198, 454, 350, "Memo", MOVE_Y | GROW_X, A);
+        rec = button(560, 453, 92, "Record", [this] { record(); }, MOVE_Y | MOVE_X);
+        button(658, 453, 92, "New", [this] { clear_form(); }, MOVE_Y | MOVE_X);
+        button(756, 453, 92, "Delete", [this] { erase(); }, MOVE_Y | MOVE_X);
+        for (auto i : {date, num, payee, out, in, memo}) {
+            i->when(FL_WHEN_ENTER_KEY_ALWAYS);
+            on(i, [this] { record(); });
+        }
+        end();
+        clear_form();
+    }
+    void refresh() override {
+        sync(pick);
+        cat->set(category_names());
+        caption = string(T("Register")) + ": " + cur_acct;
+        if (editing && !led.txn(editing)) clear_form();
+        if (shown_acct != cur_acct) { shown_acct = cur_acct; clear_form(); }
+        vector<Table::Row> rows;
+        Cents bal = led.account(cur_acct)->opening;
+        string needle = lower(trim(find->value()));
+        for (auto &t : led.txns) {
+            if (t.account != cur_acct) continue;
+            bal += t.amount;
+            if (lower(t.payee + "\n" + t.category + "\n" + t.memo + "\n" + t.num).find(needle) == string::npos)
+                continue;
+            Table::Row r;
+            r.id = t.id;
+            r.cells = {t.date, t.num, t.payee, t.category, t.amount < 0 ? money(-t.amount) : "",
+                       t.cleared ? "R" : "", t.amount >= 0 ? money(t.amount) : "", money(bal)};
+            rows.push_back(r);
+        }
+        table->set(rows, true);
+        total->copy_label((T("Ending balance: ") + money(bal)).c_str());
+        redraw();
+    }
+    void edit(int id) {
+        Txn *t = led.txn(id);
+        if (!t) return;
+        editing = id;
+        date->value(t->date.c_str());
+        num->value(t->num.c_str());
+        payee->value(t->payee.c_str());
+        memo->value(t->memo.c_str());
+        out->value(t->amount < 0 ? money(-t->amount, FOR_EDIT).c_str() : "");
+        in->value(t->amount >= 0 ? money(t->amount, FOR_EDIT).c_str() : "");
+        cat->pick(t->category);
+        rec->label(T("Update"));
+    }
+    void clear_form() {
+        editing = 0;
+        for (auto i : {num, payee, out, in, memo}) i->value("");
+        date->value(today().c_str());
+        cat->pick("");
+        rec->label(T("Record"));
+        table->unselect();
+    }
+    void record() {
+        Txn t;
+        if (editing) t = *led.txn(editing);
+        t.date = parse_date(date->value());
+        Cents o = parse_money(out->value()), i = parse_money(in->value());
+        if (o < 0 || i < 0 || !o == !i)
+            throw Error(T("Enter one positive amount: a payment or a deposit."));
+        t.payee = trim(payee->value());
+        if (t.payee.empty()) throw Error(T("Enter a payee."));
+        t.account = cur_acct;
+        t.num = trim(num->value());
+        t.memo = trim(memo->value());
+        t.category = cat->get();
+        t.amount = i - o;
+        bool ok = commit([&] {
+            if (editing) *led.txn(editing) = t;
+            else { t.id = Ledger::next_id(); led.txns.push_back(t); }
+        });
+        if (ok) { clear_form(); payee->take_focus(); }
+    }
+    void erase() {
+        Txn *t = editing ? led.txn(editing) : nullptr;
+        if (!t) throw Error(T("Select a transaction first."));
+        int id = editing;
+        if (confirm(T("Delete ") + t->date + " " + t->payee + " (" + money(t->amount) + ")?"))
+            commit([id] {
+                led.txns.erase(std::remove_if(led.txns.begin(), led.txns.end(),
+                                              [id](const Txn &x) { return x.id == id; }), led.txns.end());
+            });
+    }
+};
+
+// ----------------------------------------------------------------- accounts
+struct Accounts : Child {
+    Table *table;
+    Fl_Input *name, *opening;
+    Fl_Box *total;
+
+    Accounts() : Child("Accounts", 560, 340) {
+        table = put(new Table(12, 38, 536, 200, {{"Account", 200, FL_ALIGN_LEFT},
+            {"Opening", 120, FL_ALIGN_RIGHT}, {"Balance", 120, FL_ALIGN_RIGHT}}, 0), GROW_X | GROW_Y);
+        table->click = [this](int r) {
+            name->value(led.accounts[r].name.c_str());
+            opening->value(money(led.accounts[r].opening, FOR_EDIT).c_str());
+        };
+        table->twice = [this](int) { go(); };
+        name = input(80, 252, 170, "Name", MOVE_Y);
+        opening = input(360, 252, 120, "Opening", MOVE_Y);
+        button(12, 296, 86, "Add", [this] { add(); }, MOVE_Y);
+        button(102, 296, 86, "Update", [this] { update(); }, MOVE_Y);
+        button(192, 296, 80, "Delete", [this] { erase(); }, MOVE_Y);
+        button(276, 296, 84, "Open", [this] { go(); }, MOVE_Y);
+        total = text(364, 296, 184, 26, "", MOVE_Y | GROW_X, FL_ALIGN_RIGHT, true);
+        end();
+    }
+    void refresh() override {
+        vector<Table::Row> rows;
+        Cents s = 0;
+        for (auto &a : led.accounts) {
+            Cents b = led.balance(a.name);
+            s += b;
+            Table::Row r;
+            r.cells = {a.name, money(a.opening), money(b)};
+            rows.push_back(r);
+        }
+        table->set(rows);
+        total->copy_label((T("Total: ") + money(s)).c_str());
+        redraw();
+    }
+    Account &chosen() {
+        if (table->selected < 0) throw Error(T("Select an account first."));
+        return led.accounts[table->selected];
+    }
+    string checked_name(const string &old) {
+        string n = trim(name->value());
+        if (n.empty()) throw Error(T("Enter an account name."));
+        if (n != old && led.account(n)) throw Error(T("That account already exists."));
+        return n;
+    }
+    void add() {
+        string n = checked_name("");
+        Cents o = parse_money(opening->value());
+        commit([&] { led.accounts.push_back({n, o}); });
+    }
+    void update() {
+        string old = chosen().name, n = checked_name(old);
+        Cents o = parse_money(opening->value());
+        commit([&] {
+            *led.account(old) = {n, o};
+            for (auto &t : led.txns) if (t.account == old) t.account = n;
+            if (cur_acct == old) cur_acct = n;
+        });
+    }
+    void erase() {
+        string n = chosen().name;
+        if (led.accounts.size() == 1) throw Error(T("You need at least one account."));
+        if (has_account_txns(n)) throw Error(T("This account has transactions, so it cannot be deleted."));
+        if (!confirm(T("Delete account ") + n + "?")) return;
+        commit([&] {
+            led.accounts.erase(std::find_if(led.accounts.begin(), led.accounts.end(),
+                                            [&](const Account &a) { return a.name == n; }));
+            if (cur_acct == n) cur_acct = led.accounts[0].name;
+        });
+    }
+    void go() {
+        cur_acct = chosen().name;
+        refresh_all();
+        open_window(REGISTER);
+    }
+};
+
+// ---------------------------------------------------- categories and budget
+struct Budget : Child {
+    Table *table;
+    Fl_Box *month;
+    Fl_Input *name, *amount;
+    Choice *kind;
+    int y = this_year(), m = now().tm_mon;
+
+    Budget() : Child("Categories and Budget", 660, 460) {
+        button(12, 36, 30, "@<", [this] { step(-1); });
+        month = text(46, 36, 150, 26, "", 0, FL_ALIGN_CENTER, true);
+        button(200, 36, 30, "@>", [this] { step(1); });
+        table = put(new Table(12, 72, 636, 316, {{"Category", 180, FL_ALIGN_LEFT},
+            {"Type", 80, FL_ALIGN_LEFT}, {"Budget", 110, FL_ALIGN_RIGHT},
+            {"Actual", 110, FL_ALIGN_RIGHT}, {"Difference", 110, FL_ALIGN_RIGHT}}, 0), GROW_X | GROW_Y);
+        table->click = [this](int r) {
+            auto &c = led.categories[r];
+            name->value(c.name.c_str());
+            kind->pick(T(c.kind.c_str()));
+            amount->value(money(c.budget, FOR_EDIT).c_str());
+        };
+        const int A = FL_ALIGN_TOP_LEFT;
+        name = input(12, 418, 200, "Name", MOVE_Y, A);
+        kind = put(new Choice(220, 418, 110, 24, T("Type")), MOVE_Y);
+        kind->align(A);
+        kind->set({T("expense"), T("income"), T("transfer")});
+        amount = input(338, 418, 110, "Monthly budget", MOVE_Y, A);
+        button(460, 417, 92, "Save", [this] { save(); }, MOVE_Y);
+        button(556, 417, 92, "Delete", [this] { erase(); }, MOVE_Y);
+        end();
+    }
+    void step(int n) {
+        int k = y * 12 + m + n;
+        if (k < 12 || k >= 9999 * 12) return;
+        y = k / 12;
+        m = k % 12;
+        refresh();
+    }
+    void refresh() override {
+        month->copy_label((string(T(MONTHS[m])) + " " + std::to_string(y)).c_str());
+        Totals income, expense;
+        led.totals(ymd(y, m + 1, 1), ymd(y, m + 1, 31), income, expense);
+        vector<Table::Row> rows;
+        for (auto &c : led.categories) {
+            Table::Row r;
+            r.cells = {c.name, T(c.kind.c_str())};
+            if (c.kind != "transfer") {
+                bool inc = c.kind == "income";
+                Cents a = inc ? income[c.name] : expense[c.name];
+                Cents d = inc ? a - c.budget : c.budget - a;
+                r.cells.push_back(c.budget ? money(c.budget) : "");
+                r.cells.push_back(money(a));
+                r.cells.push_back(c.budget ? money(d) : "");
+                if (c.budget && d < 0) r.color = RED;
+            }
+            rows.push_back(r);
+        }
+        table->set(rows);
+        redraw();
+    }
+    void save() {
+        string n = trim(name->value());
+        Cents b = parse_money(amount->value());
+        if (n.empty() || b < 0) throw Error(T("Enter a name and a budget of zero or more."));
+        static const char *kinds[] = {"expense", "income", "transfer"};
+        string k = kinds[std::max(0, kind->value())];
+        commit([&] {
+            if (Category *c = led.category(n)) *c = {n, k, b};
+            else led.categories.push_back({n, k, b});
+        });
+    }
+    void erase() {
+        string n = trim(name->value());
+        if (!led.category(n)) throw Error(T("Select a category first."));
+        for (auto &t : led.txns)
+            if (t.category == n) throw Error(T("This category is in use, so it cannot be deleted."));
+        if (confirm(T("Delete category ") + n + "?"))
+            commit([&] {
+                led.categories.erase(std::find_if(led.categories.begin(), led.categories.end(),
+                                                  [&](const Category &c) { return c.name == n; }));
+            });
+    }
+};
+
+// ------------------------------------------------------------------ reports
+static string choose_file(const char *title, const char *pattern, const string &start) {
+    typedef Fl_File_Chooser C;
+    fl_ok = "OK";
+    fl_cancel = T("Cancel");
+    C::show_label = T("Show:");
+    C::favorites_label = T("Favorites");
+    C::add_favorites_label = T("Add to Favorites");
+    C::manage_favorites_label = T("Manage Favorites");
+    C::filename_label = T("Filename:");
+    C::preview_label = T("Preview");
+    C::hidden_label = T("Show hidden files");
+    C::new_directory_label = T("New Directory?");
+    C::new_directory_tooltip = T("Create a new directory.");
+    C::filesystems_label = T("My Computer");
+    C::all_files_label = T("All Files (*)");
+    C::custom_filter_label = T("Custom Filter");
+    C c(start.c_str(), pattern, C::CREATE, title);
+    c.ok_label("OK");
+    c.show();
+    while (c.shown()) Fl::wait();
+    return c.count() && c.value() ? c.value() : "";
+}
+
+static string ask_file(const char *title, const string &suggest) {
+    string f = choose_file(title, "*", suggest);
+    if (f.empty()) return "";
+    string p = fs::weakly_canonical(fs::absolute(f)).string();
+    if (p == led.path) throw Error(T("That is your ledger file. Choose another name."));
+    if (fs::exists(p) && !confirm(T("Replace ") + p + "?")) return "";
+    return p;
+}
+
+struct Report : Child {
+    Fl_Input *a, *b;
+    Fl_Text_Buffer *buf = new Fl_Text_Buffer;
+    Fl_Text_Display *view;
+    ~Report() { view->buffer(nullptr); delete buf; }
+    string from, to;
+
+    Report() : Child("Income and Expense Report", 600, 480) {
+        a = input(60, 36, 95, "From");
+        b = input(215, 36, 95, "to");
+        from = ymd(this_year(), 1, 1);
+        to = ymd(this_year(), 12, 31);
+        a->value(from.c_str());
+        b->value(to.c_str());
+        button(322, 35, 90, "Show", [this] {
+            string f = parse_date(a->value()), t = parse_date(b->value());
+            from = f;
+            to = t;
+            refresh();
+        });
+        button(418, 35, 170, "Save as text...", [this] {
+            string p = ask_file(T("Save report"), fs::path(led.path).parent_path() / "report.txt");
+            if (p.empty()) return;
+            std::ofstream o(p);
+            char *t = buf->text();
+            o << t;
+            free(t);
+            o.close();
+            if (!o) throw Error(T("Could not write ") + p);
+        });
+        view = put(new Fl_Text_Display(12, 72, 576, 392), GROW_X | GROW_Y);
+        view->buffer(buf);
+        view->textfont(FL_COURIER);
+        end();
+    }
+    void refresh() override {
+        Totals t[2];
+        led.totals(from, to, t[0], t[1]);
+        std::ostringstream o;
+        auto line = [&](string n, Cents v) {     // pad by characters, not bytes
+            int len = fl_utf_nb_char((const unsigned char *)n.c_str(), (int)n.size());
+            string s = money(v);
+            o << "  " << n << string(std::max(1, 46 - len - fl_utf_nb_char((const unsigned char *)s.c_str(), (int)s.size())), ' ') << s << '\n';
+        };
+        o << T("INCOME AND EXPENSE, ALL ACCOUNTS") << "\n" << from << " - " << to << "\n\n";
+        for (int i = 0; i < 2; i++) {
+            o << T(i ? "EXPENSES" : "INCOME") << "\n";
+            vector<std::pair<string, Cents>> v(t[i].begin(), t[i].end());
+            std::stable_sort(v.begin(), v.end(), [](auto &x, auto &y) { return x.second > y.second; });
+            for (auto &x : v) line(x.first, x.second);
+            o << "  " << string(46, '-') << '\n';
+            line(T("Total"), sum(t[i]));
+            o << '\n';
+        }
+        line(T("NET"), sum(t[0]) - sum(t[1]));
+        buf->text(o.str().c_str());
+        redraw();
+    }
+};
+
+struct Bars : Fl_Widget {
+    int year = this_year();
+    Bars(int x, int y, int w, int h) : Fl_Widget(x, y, w, h) {}
+    void draw() override {
+        fl_draw_box(FL_DOWN_BOX, x(), y(), w(), h(), FL_WHITE);
+        Cents v[12][2], top = 0;
+        for (int i = 0; i < 12; i++) {
+            Totals t[2];
+            led.totals(ymd(year, i + 1, 1), ymd(year, i + 1, 31), t[0], t[1]);
+            for (int j = 0; j < 2; j++) top = std::max(top, v[i][j] = std::max(0LL, sum(t[j])));
+        }
+        if (!top) top = 10000;
+        int left = x() + 100, right = x() + w() - 14, base = y() + h() - 30, high = h() - 80;
+        fl_font(FL_HELVETICA, 12);
+        for (int i = 0; i <= 4; i++) {
+            int ly = base - high * i / 4;
+            fl_color(fl_rgb_color(200, 200, 200));
+            fl_line(left, ly, right, ly);
+            fl_color(FL_BLACK);
+            fl_draw(money(top * i / 4).c_str(), x() + 4, ly - 10, 90, 20, FL_ALIGN_RIGHT);
+        }
+        double step = (right - left) / 12.0;
+        const Fl_Color color[2] = {GREEN, RED};
+        for (int i = 0; i < 12; i++) {
+            for (int j = 0; j < 2; j++) {
+                int bh = int(high * (double)v[i][j] / top), bw = int(step * 0.34);
+                if (v[i][j])
+                    fl_draw_box(FL_BORDER_BOX, int(left + step * (i + 0.14 + 0.36 * j)),
+                                base - std::max(bh, 2), bw, std::max(bh, 2), color[j]);
+            }
+            fl_color(FL_BLACK);
+            fl_draw(T(string(MONTHS[i], 3).c_str()), int(left + step * i), base + 4, int(step), 18, FL_ALIGN_CENTER);
+        }
+        for (int j = 0; j < 2; j++) {
+            fl_draw_box(FL_BORDER_BOX, left + j * 100, y() + 14, 12, 12, color[j]);
+            fl_color(FL_BLACK);
+            fl_draw(T(j ? "Expenses" : "Income"), left + j * 100 + 18, y() + 25);
+        }
+    }
+};
+
+struct Graph : Child {
+    Fl_Box *label_;
+    Bars *bars;
+    Graph() : Child("Graph", 700, 420) {
+        button(12, 36, 30, "@<", [this] { step(-1); });
+        label_ = text(46, 36, 70, 26, "", 0, FL_ALIGN_CENTER, true);
+        button(120, 36, 30, "@>", [this] { step(1); });
+        bars = put(new Bars(12, 72, 676, 332), GROW_X | GROW_Y);
+        end();
+    }
+    void step(int n) { bars->year = std::min(9999, std::max(1, bars->year + n)); refresh(); }
+    void refresh() override {
+        label_->copy_label(std::to_string(bars->year).c_str());
+        redraw();
+    }
+};
+
+// ---------------------------------------------------------------- reconcile
+struct Reconcile : Child {
+    Choice *pick;
+    Fl_Input *stmt;
+    Fl_Box *info;
+    Table *table;
+    std::set<int> marked;
+    string shown_acct;
+
+    Reconcile() : Child("Reconcile", 680, 440) {
+        pick = account_picker();
+        stmt = input(440, 36, 120, "Bank statement balance:");
+        stmt->when(FL_WHEN_CHANGED);
+        on(stmt, [this] { show_info(); });
+        text(12, 66, 500, 22, "Click each item that appears on your bank statement:");
+        table = put(new Table(12, 90, 656, 296, {{"Clr", 40, FL_ALIGN_CENTER},
+            {"Date", 95, FL_ALIGN_LEFT}, {"Num", 70, FL_ALIGN_LEFT}, {"Payee", 250, FL_ALIGN_LEFT},
+            {"Amount", 120, FL_ALIGN_RIGHT}}, 3), GROW_X | GROW_Y);
+        table->click = table->twice = [this](int r) {
+            int id = table->data[r].id;
+            if (!marked.erase(id)) marked.insert(id);
+            refresh();
+        };
+        button(12, 398, 110, "Finish", [this] { finish(); }, MOVE_Y);
+        info = text(130, 398, 526, 26, "", MOVE_Y | GROW_X, FL_ALIGN_RIGHT, true);
+        end();
+    }
+    void refresh() override {
+        sync(pick);
+        if (shown_acct != cur_acct) { marked.clear(); stmt->value(""); shown_acct = cur_acct; }
+        caption = string(T("Reconcile")) + ": " + cur_acct;
+        std::set<int> valid;
+        vector<Table::Row> rows;
+        for (auto &t : led.txns) {
+            if (t.account != cur_acct || t.cleared) continue;
+            Table::Row r;
+            r.id = t.id;
+            if (marked.count(t.id)) valid.insert(t.id);
+            r.cells = {marked.count(t.id) ? "X" : "", t.date, t.num, t.payee, money(t.amount)};
+            rows.push_back(r);
+        }
+        marked = valid;
+        table->selected = -1;
+        table->set(rows);
+        show_info();
+    }
+    Cents cleared() {
+        Cents c = led.account(cur_acct)->opening;
+        for (auto &t : led.txns)
+            if (t.account == cur_acct && (t.cleared || marked.count(t.id))) c += t.amount;
+        return c;
+    }
+    void show_info() {
+        string d = "?";
+        try {
+            if (!trim(stmt->value()).empty()) d = money(parse_money(stmt->value()) - cleared());
+        } catch (const Error &) {}
+        info->copy_label((T("Cleared: ") + money(cleared()) + T("     Difference: ") + d).c_str());
+        redraw();
+    }
+    void finish() {
+        if (trim(stmt->value()).empty()) throw Error(T("Enter the balance from your bank statement."));
+        Cents d = parse_money(stmt->value()) - cleared();
+        if (d) throw Error(T("There is still a difference of ") + money(d) + ".");
+        std::set<int> done = marked;
+        if (commit([&] { for (auto &t : led.txns) if (done.count(t.id)) t.cleared = true; })) {
+            stmt->value("");
+            show_info();
+            fl_close = T("Close");
+            fl_message("%s", T("Account reconciled."));
+        }
+    }
+};
+
+// -------------------------------------------------------------- main window
+struct Desk : Fl_Window {
+    Desk(int x, int y, int w, int h) : Fl_Window(x, y, w, h) {
+        box(FL_FLAT_BOX);
+        color(DESKTOP);
+        end();
+        resizable(nullptr);
+    }
+    void resize(int x, int y, int w, int h) override {
+        Fl_Window::resize(x, y, w, h);
+        for (auto c : wins)
+            if (c && c->maximized) c->resize(0, 0, std::max(c->w0, w), std::max(c->h0, h));
+        layout_icons();
+    }
+};
+
+static void open_window(int which) {
+    Child *&c = wins[which];
+    if (!c) {
+        Fl_Group::current(nullptr);
+        switch (which) {
+            case ACCOUNTS: c = new Accounts; break;
+            case REGISTER: c = new Register; break;
+            case RECONCILE: c = new Reconcile; break;
+            case BUDGET: c = new Budget; break;
+            case REPORT: c = new Report; break;
+            default: c = new Graph;
+        }
+        c->which = which;
+        desk->add(c);
+        c->position(std::max(0, std::min(16 + 24 * which, desk->w() - c->w())),
+                    std::max(0, std::min(12 + 22 * which, desk->h() - c->h())));
+    }
+    c->minimized = false;
+    layout_icons();
+    c->refresh();
+    c->show();
+    bring_to_front(c);
+    c->take_focus();
+}
+
+static void refresh_all() {
+    if (!led.account(cur_acct)) cur_acct = led.accounts[0].name;
+    root->copy_label(("Buzunar - " + fs::path(led.path).filename().string()).c_str());
+    status->copy_label(lbl(T("Data file: ") + led.path + T("     Transactions: ") + std::to_string(led.txns.size())).c_str());
+    for (auto c : wins) if (c && c->shown()) c->refresh();
+}
+
+static void draw_icon(int icon, int X, int Y) {
+    auto rect = [](int x, int y, int w, int h, Fl_Color c) { fl_draw_box(FL_BORDER_BOX, x, y, w, h, c); };
+    auto line = [&](int a, int b, int c, int d, Fl_Color col) {
+        fl_color(col);
+        fl_line_style(FL_SOLID, 2);
+        fl_line(X + a, Y + b, X + c, Y + d);
+        fl_line_style(0);
+    };
+    const Fl_Color gold = fl_rgb_color(255, 208, 64);
+    switch (icon) {
+        case ACCOUNTS: rect(X + 2, Y + 4, 28, 20, gold); rect(X + 2, Y + 8, 28, 5, fl_rgb_color(128, 96, 0)); break;
+        case REGISTER: rect(X + 4, Y + 1, 24, 27, FL_WHITE);
+            for (int i = 6; i < 26; i += 5) line(8, i, 24, i, NAVY);
+            break;
+        case RECONCILE: rect(X + 5, Y + 3, 23, 23, FL_WHITE); line(10, 15, 15, 21, GREEN); line(15, 21, 24, 8, GREEN); break;
+        case BUDGET: fl_color(fl_rgb_color(64, 160, 224)); fl_pie(X + 3, Y + 1, 26, 26, 90, 330);
+            fl_color(gold); fl_pie(X + 5, Y, 26, 26, -30, 90); break;
+        case REPORT: rect(X + 6, Y, 20, 28, FL_WHITE); line(10, 6, 22, 6, RED); line(10, 13, 22, 13, FL_BLACK); line(10, 20, 18, 20, FL_BLACK); break;
+        case GRAPH: rect(X + 2, Y + 14, 8, 13, GREEN); rect(X + 12, Y + 3, 8, 24, RED); rect(X + 22, Y + 9, 8, 18, gold); break;
+    }
+}
+
+// A minimized window: an icon at the bottom of the desktop. Double click opens it.
+struct MinIcon : Fl_Widget {
+    int which;
+    MinIcon(int which) : Fl_Widget(0, 0, 96, 84), which(which) {}
+    void draw() override {
+        bool sel = Fl::focus() == this;
+        draw_icon(which, x() + 32, y() + 2);
+        fl_font(FL_HELVETICA, 12);
+        string t = wins[which] ? wins[which]->caption : "";
+        int tw = 90, th = 0;
+        fl_measure(t.c_str(), tw, th, 0);
+        th = std::min(th, 46);
+        fl_color(sel ? NAVY : FL_WHITE);
+        fl_rectf(x() + (w() - tw) / 2 - 3, y() + 34, tw + 6, th + 2);
+        fl_color(sel ? FL_WHITE : FL_BLACK);
+        fl_draw(t.c_str(), x() + (w() - tw) / 2, y() + 35, tw + 1, th,
+                FL_ALIGN_CENTER | FL_ALIGN_WRAP | FL_ALIGN_CLIP, nullptr, 0);
+    }
+    int handle(int e) override {
+        if (e == FL_FOCUS || e == FL_UNFOCUS) { desk->redraw(); return 1; }
+        if (e == FL_PUSH) {
+            Fl::focus(this);
+            desk->redraw();
+            if (Fl::event_clicks()) { Fl::event_clicks(0); open_window(which); }
+            return 1;
+        }
+        if (e == FL_KEYBOARD && Fl::event_key() == FL_Enter) { open_window(which); return 1; }
+        return Fl_Widget::handle(e);
+    }
+};
+
+static void layout_icons() {
+    static MinIcon *icons[NWIN];
+    int X = 6, Y = desk->h() - 88;
+    for (int i = 0; i < NWIN; i++) {
+        bool on = wins[i] && wins[i]->minimized;
+        if (!icons[i]) {
+            if (!on) continue;
+            Fl_Group::current(nullptr);
+            icons[i] = new MinIcon(i);
+            desk->add(icons[i]);
+        }
+        if (!on) { icons[i]->hide(); continue; }
+        icons[i]->position(X, Y);
+        icons[i]->show();
+        X += 100;
+        if (X + 96 > desk->w()) { X = 6; Y -= 88; }
+    }
+    desk->redraw();
+}
+
+static void activate_next() {
+    active_child = nullptr;
+    for (auto c : wins)
+        if (c && c->shown()) return bring_to_front(c);
+}
+
+struct ToolButton : Fl_Button {
+    int icon;
+    ToolButton(int x, int y, int icon, const char *t) : Fl_Button(x, y, 76, 54, t), icon(icon) {
+        on(this, [icon] { open_window(icon); });
+        clear_visible_focus();
+    }
+    void draw() override {
+        draw_box(value() ? FL_DOWN_BOX : FL_UP_BOX, FL_GRAY);
+        int o = value() ? 1 : 0, X = x() + 22 + o, Y = y() + 5 + o;
+        draw_icon(icon, X, Y);
+        fl_font(FL_HELVETICA, 12);
+        fl_color(FL_BLACK);
+        fl_draw(label(), x() + o, y() + 35 + o, w(), 16, FL_ALIGN_CENTER);
+    }
+};
+
+static void switch_to(const string &path) {
+    led = Ledger::open(path);      // throws before anything is replaced
+    refresh_all();
+}
+
+static void change_language(int l);
+
+static void run_menu(Fl_Widget *, void *p) {
+    long n = (long)p;
+    if (n < NWIN) return open_window((int)n);
+    try {
+        if (n == 100) {
+            string f = choose_file(T("Open a ledger, or type a new name"), "*.txt", led.path);
+            if (!f.empty()) switch_to(f);
+        } else if (n == 101) {
+            if (!fs::exists(led.path)) throw Error(T("The data file no longer exists."));
+            switch_to(led.path);
+        } else if (n == 102) {
+            string p = ask_file(T("Save a backup copy"),
+                                fs::path(led.path).parent_path() / ("buzunar-" + today() + ".txt"));
+            if (!p.empty()) fs::copy_file(led.path, p, fs::copy_options::overwrite_existing);
+        } else if (n == 103) {
+            root->hide();
+        } else if (n >= 130) {
+            change_language((int)n - 130);
+        } else if (n == 110) {
+            int i = 0;
+            for (auto c : wins)
+                if (c && c->shown()) {
+                    if (c->maximized) c->maximize();
+                    c->position(16 + 28 * i, 12 + 28 * i);
+                    i++;
+                    bring_to_front(c);
+                }
+        } else if (n == 111) {
+            for (auto c : wins) if (c) { c->hide(); c->minimized = false; }
+            active_child = nullptr;
+            layout_icons();
+        } else if (n == 120) {
+            fl_close = T("Close");
+            fl_message("%s", lbl(string("Buzunar\n") + T("Money manager") + "\n\n" + T("Author: ") + "Arvat Vladimir\n\n" + T("Data file: ") + "\n" + led.path).c_str());
+        }
+    } catch (const std::exception &e) { error(e.what()); }
+}
+
+#define CMD(n) run_menu, (void *)(long)(n)
+static Fl_Menu_Item MENU[] = {
+    {"&File", 0, 0, 0, FL_SUBMENU},
+        {"&New or open...", FL_CTRL + 'o', CMD(100)},
+        {"&Reload from disk", 0, CMD(101)},
+        {"&Backup copy...", 0, CMD(102), FL_MENU_DIVIDER},
+        {"E&xit", FL_CTRL + 'q', CMD(103)}, {0},
+    {"&Activities", 0, 0, 0, FL_SUBMENU},
+        {"&Register", FL_CTRL + 'r', CMD(REGISTER)},
+        {"Re&concile", 0, CMD(RECONCILE)}, {0},
+    {"&Lists", 0, 0, 0, FL_SUBMENU},
+        {"&Accounts", 0, CMD(ACCOUNTS)},
+        {"&Categories and budget", FL_CTRL + 'b', CMD(BUDGET)}, {0},
+    {"&Reports", 0, 0, 0, FL_SUBMENU},
+        {"&Income and expense", 0, CMD(REPORT)},
+        {"&Graph", FL_CTRL + 'g', CMD(GRAPH)}, {0},
+    {"&Window", 0, 0, 0, FL_SUBMENU},
+        {"&Cascade", 0, CMD(110)},
+        {"Close &all", 0, CMD(111)}, {0},
+    {"Lan&guage", 0, 0, 0, FL_SUBMENU},
+        {"English", 0, CMD(130), FL_MENU_RADIO},
+        {"Română", 0, CMD(131), FL_MENU_RADIO},
+        {"Русский", 0, CMD(132), FL_MENU_RADIO}, {0},
+    {"&Help", 0, 0, 0, FL_SUBMENU},
+        {"&About", 0, CMD(120)}, {0},
+    {0}};
+
+static const char *TOOLS[] = {"Accounts", "Register", "Reconcile", "Budget", "Report", "Graph"};
+static ToolButton *tool_buttons[NWIN];
+
+static void apply_labels() {
+    static vector<const char *> english;
+    if (english.empty()) for (auto &m : MENU) english.push_back(m.text);
+    for (size_t i = 0; i < english.size(); i++) {
+        long id = (long)MENU[i].user_data();
+        if (id >= 130) { if (id == 130 + lang) MENU[i].set(); else MENU[i].clear(); }
+        else if (english[i]) MENU[i].text = T(english[i]);
+    }
+    for (int i = 0; i < NWIN; i++) tool_buttons[i]->label(T(TOOLS[i]));
+}
+
+static void change_language(int l) {
+    if (l == lang) return;
+    lang = l;
+    apply_labels();
+    // Build the windows again, in the same places, with the new texts.
+    struct Place { int which, x, y, w, h; bool max, min; };
+    vector<Place> open;
+    int front = -1;
+    for (int i = 0; i < NWIN; i++) {
+        Child *c = wins[i];
+        if (!c) continue;
+        if (c->shown() || c->minimized) {
+            if (c == active_child) front = i;
+            bool m = c->maximized;
+            if (m) c->maximize();
+            open.push_back({i, c->x(), c->y(), c->w(), c->h(), m, c->minimized});
+        }
+        wins[i] = nullptr;
+        c->hide();
+        delete c;
+    }
+    active_child = nullptr;
+    for (auto &p : open) {
+        open_window(p.which);
+        wins[p.which]->resize(p.x, p.y, p.w, p.h);
+        if (p.max) wins[p.which]->maximize();
+        if (p.min) wins[p.which]->minimize();
+    }
+    if (front >= 0) open_window(front);
+    refresh_all();
+    root->redraw();
+    fs::create_directories(language_file().parent_path());
+    std::ofstream o(language_file());
+    o << (lang == RO ? "ro" : lang == RU ? "ru" : "en") << '\n';
+    o.close();
+    if (!o) error(T("Could not write ") + language_file().string());
+}
+
+int main(int argc, char **argv) {
+    load_language();
+    const char *home = getenv("HOME");
+    string dir = home ? home : ".", path = argc > 1 ? argv[1] : dir + "/buzunar/buzunar.txt";
+    string old = dir + "/pocketledger/ledger.txt";      // default path of the first version
+    if (argc == 1 && !fs::exists(path) && fs::exists(old)) path = old;
+    if (argc > 2 || path == "-h" || path == "--help") {
+        printf("Usage: buzunar [path/to/buzunar.txt]\nDefault: ~/buzunar/buzunar.txt\n");
+        return argc > 2;
+    }
+    try {
+        led = Ledger::open(path);
+    } catch (const std::exception &e) {
+        fprintf(stderr, "Buzunar: %s\n", e.what());
+        return 1;
+    }
+    cur_acct = led.accounts[0].name;
+    wins.assign(NWIN, nullptr);
+
+    Fl::scheme("none");
+    Fl::background(192, 192, 192);
+    Fl::background2(255, 255, 255);
+    Fl::foreground(0, 0, 0);
+    Fl::set_color(FL_SELECTION_COLOR, 0, 0, 128);
+    FL_NORMAL_SIZE = 13;
+    fl_message_title_default("Buzunar");
+    Fl_Window::default_xclass("Buzunar");
+
+    root = new Fl_Double_Window(1000, 700);
+    auto bar = new Fl_Menu_Bar(0, 0, 1000, 26);
+    bar->box(FL_THIN_UP_BOX);
+    bar->color(FL_WHITE);
+    bar->menu(MENU);
+    auto tools = new Fl_Group(0, 26, 1000, 62);
+    tools->box(FL_UP_BOX);
+    for (int i = 0; i < NWIN; i++) tool_buttons[i] = new ToolButton(4 + 78 * i, 30, i, TOOLS[i]);
+    apply_labels();
+    tools->resizable(nullptr);
+    tools->end();
+    desk = new Desk(0, 88, 1000, 588);
+    status = new Fl_Box(FL_THIN_DOWN_BOX, 0, 676, 1000, 24, "");
+    status->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+    root->end();
+    root->resizable(desk);
+    root->size_range(700, 480);
+    root->callback([](Fl_Widget *w, void *) {     // Escape must not close the program
+        if (!(Fl::event() == FL_SHORTCUT && Fl::event_key() == FL_Escape)) w->hide();
+    });
+    refresh_all();
+    root->show();
+    open_window(REGISTER);
+    return Fl::run();
+}
