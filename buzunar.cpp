@@ -86,7 +86,7 @@ static const struct { const char *en, *ro, *ru; } TEXTS[] = {
     {"Restore", "Restaurează", "Восстановить"},
     {"Record", "Salvează", "Записать"},
     {"Update", "Modifică", "Изменить"},
-    {"New", "Nou", "Новая"},
+    {"Clear", "Golește", "Очистить"},
     {"Delete", "Șterge", "Удалить"},
     {"Add", "Adaugă", "Добавить"},
     {"Open", "Deschide", "Открыть"},
@@ -825,10 +825,6 @@ struct Table : Fl_Table_Row {
         if (to_end && selected < 0 && !data.empty()) row_position((int)data.size() - 1);
         redraw();
     }
-    void pick_id(int id) {
-        for (int i = 0; i < (int)data.size(); i++)
-            if (data[i].id == id) { selected = i; select_all_rows(0); select_row(i); redraw(); }
-    }
     void unselect() { selected = -1; select_all_rows(0); redraw(); }
     void draw_cell(TableContext c, int R, int C, int X, int Y, int W, int H) override {
         if (c == CONTEXT_COL_HEADER) {
@@ -1065,7 +1061,7 @@ struct Register : Child {
     Choice *pick, *cat;
     Fl_Input *find, *date, *num, *payee, *out, *in, *memo;
     Fl_Box *total;
-    Fl_Button *rec;
+    Fl_Button *update_button;
     Table *table;
     int editing = 0;
     string shown_acct;
@@ -1091,13 +1087,14 @@ struct Register : Child {
         in = input(726, 402, 122, "Deposit (in)", MOVE_Y | MOVE_X, A);
         cat = put(new Choice(12, 454, 178, 24, T("Category")), MOVE_Y);
         cat->align(A);
-        memo = input(198, 454, 350, "Memo", MOVE_Y | GROW_X, A);
-        rec = button(560, 453, 92, "Record", [this] { record(); }, MOVE_Y | MOVE_X);
-        button(658, 453, 92, "New", [this] { clear_form(); }, MOVE_Y | MOVE_X);
+        memo = input(198, 454, 254, "Memo", MOVE_Y | GROW_X, A);
+        button(462, 453, 92, "Record", [this] { record(false); }, MOVE_Y | MOVE_X);
+        update_button = button(560, 453, 92, "Update", [this] { record(true); }, MOVE_Y | MOVE_X);
+        button(658, 453, 92, "Clear", [this] { clear_form(); }, MOVE_Y | MOVE_X);
         button(756, 453, 92, "Delete", [this] { erase(); }, MOVE_Y | MOVE_X);
         for (auto i : {date, num, payee, out, in, memo}) {
             i->when(FL_WHEN_ENTER_KEY_ALWAYS);
-            on(i, [this] { record(); });
+            on(i, [this] { record(editing != 0); });
         }
         end();
         clear_form();
@@ -1137,19 +1134,20 @@ struct Register : Child {
         out->value(t->amount < 0 ? money(-t->amount, FOR_EDIT).c_str() : "");
         in->value(t->amount >= 0 ? money(t->amount, FOR_EDIT).c_str() : "");
         cat->pick(t->category);
-        rec->label(T("Update"));
+        update_button->activate();
     }
     void clear_form() {
         editing = 0;
         for (auto i : {num, payee, out, in, memo}) i->value("");
         date->value(today().c_str());
         cat->pick("");
-        rec->label(T("Record"));
+        update_button->deactivate();
         table->unselect();
     }
-    void record() {
+    // Adds a new transaction, or changes the selected one.
+    void record(bool update) {
         Txn t;
-        if (editing) t = *led.txn(editing);
+        if (update) t = *led.txn(editing);
         t.date = parse_date(date->value());
         Cents o = parse_money(out->value()), i = parse_money(in->value());
         if (o < 0 || i < 0 || !o == !i)
@@ -1162,7 +1160,7 @@ struct Register : Child {
         t.category = cat->get();
         t.amount = i - o;
         bool ok = commit([&] {
-            if (editing) *led.txn(editing) = t;
+            if (update) *led.txn(editing) = t;
             else { t.id = Ledger::next_id(); led.txns.push_back(t); }
         });
         if (ok) { clear_form(); payee->take_focus(); }
@@ -1663,14 +1661,14 @@ struct Reminders : Child {
     Fl_Box *head, *month, *next, *pay, *get;
     Fl_Input *date, *payee, *out, *in, *memo, *notice;
     Choice *repeat, *account, *cat;
-    Fl_Button *save_button;
+    Fl_Button *update_button;
     int editing = 0;
 
     Reminders() : Child("Bill Reminders", 900, 540) {
         head = text(12, 34, 330, 28, "", GROW_X, FL_ALIGN_LEFT, true);
         button(350, 35, 130, "Record now", [this] { pay_now(); }, MOVE_X);
         button(488, 35, 110, "Skip", [this] { skip(); }, MOVE_X);
-        table = put(new Table(12, 70, 586, 330, {{"Date", 86, FL_ALIGN_LEFT},
+        table = put(new Table(12, 70, 586, 296, {{"Date", 86, FL_ALIGN_LEFT},
             {"Status", 138, FL_ALIGN_LEFT}, {"Payee", 150, FL_ALIGN_LEFT},
             {"Repeat", 92, FL_ALIGN_LEFT}, {"Amount", 96, FL_ALIGN_RIGHT}}, 2), GROW_X | GROW_Y);
         table->click = [this](int r) { edit(table->data[r].id); };
@@ -1678,42 +1676,37 @@ struct Reminders : Child {
         button(610, 35, 30, "@<", [this] { step(-1); }, MOVE_X);
         month = text(644, 35, 208, 26, "", MOVE_X, FL_ALIGN_CENTER, true);
         button(856, 35, 30, "@>", [this] { step(1); }, MOVE_X);
-        cal = put(new Calendar(610, 70, 277, 252), MOVE_X);
+        cal = put(new Calendar(610, 70, 277, 222), MOVE_X);
         cal->selected = [this] { return trim(date->value()); };
-        cal->pick = [this](const string &d) {
-            for (auto &r : led.reminders)
-                if (r.date == d) { table->pick_id(r.id); return edit(r.id); }
-            clear_form();
-            date->value(d.c_str());
-            redraw();
-        };
-        next = text(610, 328, 277, 22, "Next 30 days:", MOVE_X, FL_ALIGN_LEFT, true);
-        pay = text(610, 350, 277, 22, "", MOVE_X);
+        cal->pick = [this](const string &d) { date->value(d.c_str()); redraw(); };
+        next = text(610, 298, 277, 22, "Next 30 days:", MOVE_X, FL_ALIGN_LEFT, true);
+        pay = text(610, 320, 277, 22, "", MOVE_X);
         pay->labelcolor(RED);
-        get = text(610, 372, 277, 22, "", MOVE_X);
+        get = text(610, 342, 277, 22, "", MOVE_X);
         get->labelcolor(GREEN);
 
         const int A = FL_ALIGN_TOP_LEFT;
-        date = input(12, 428, 96, "Date", MOVE_Y, A);
+        date = input(12, 392, 96, "Date", MOVE_Y, A);
         date->when(FL_WHEN_CHANGED);
         on(date, [this] { redraw(); });
-        repeat = put(new Choice(116, 428, 120, 24, T("Repeat")), MOVE_Y);
+        repeat = put(new Choice(116, 392, 120, 24, T("Repeat")), MOVE_Y);
         repeat->align(A);
         vector<string> names;
         for (auto k : REPEATS) names.push_back(T(k));
         repeat->set(names);
-        payee = input(244, 428, 380, "Payee", MOVE_Y | GROW_X, A);
-        out = input(632, 428, 124, "Payment (out)", MOVE_Y | MOVE_X, A);
-        in = input(764, 428, 124, "Deposit (in)", MOVE_Y | MOVE_X, A);
-        account = put(new Choice(12, 484, 140, 24, T("Account")), MOVE_Y);
+        payee = input(244, 392, 380, "Payee", MOVE_Y | GROW_X, A);
+        out = input(632, 392, 124, "Payment (out)", MOVE_Y | MOVE_X, A);
+        in = input(764, 392, 124, "Deposit (in)", MOVE_Y | MOVE_X, A);
+        account = put(new Choice(12, 446, 140, 24, T("Account")), MOVE_Y);
         account->align(A);
-        cat = put(new Choice(160, 484, 140, 24, T("Category")), MOVE_Y);
+        cat = put(new Choice(160, 446, 140, 24, T("Category")), MOVE_Y);
         cat->align(A);
-        memo = input(308, 484, 170, "Memo", MOVE_Y | GROW_X, A);
-        notice = input(486, 484, 100, "Days before", MOVE_Y | MOVE_X, A);
-        save_button = button(600, 483, 92, "Add", [this] { save(); }, MOVE_Y | MOVE_X);
-        button(698, 483, 92, "New", [this] { clear_form(); }, MOVE_Y | MOVE_X);
-        button(796, 483, 92, "Delete", [this] { erase(); }, MOVE_Y | MOVE_X);
+        memo = input(308, 446, 448, "Memo", MOVE_Y | GROW_X, A);
+        notice = input(764, 446, 124, "Days before", MOVE_Y | MOVE_X, A);
+        button(502, 488, 92, "Add", [this] { save(false); }, MOVE_Y | MOVE_X);
+        update_button = button(600, 488, 92, "Update", [this] { save(true); }, MOVE_Y | MOVE_X);
+        button(698, 488, 92, "Clear", [this] { clear_form(); }, MOVE_Y | MOVE_X);
+        button(796, 488, 92, "Delete", [this] { erase(); }, MOVE_Y | MOVE_X);
         end();
         fill_choices();
         clear_form();
@@ -1770,7 +1763,7 @@ struct Reminders : Child {
         repeat->pick(T("monthly"));
         account->pick(cur_acct);
         cat->pick("");
-        save_button->label(T("Add"));
+        update_button->deactivate();
         table->unselect();
         redraw();
     }
@@ -1789,14 +1782,15 @@ struct Reminders : Child {
         repeat->pick(T(r->repeat.c_str()));
         account->pick(r->account);
         cat->pick(r->category);
-        save_button->label(T("Update"));
+        update_button->activate();
         refresh();      // shows the month of this reminder
     }
-    void save() {
+    // Adds a new reminder, or changes the selected one.
+    void save(bool update) {
         Reminder r;
-        if (editing) r = *led.reminder(editing);
+        if (update) r = *led.reminder(editing);
         string d = parse_date(date->value()), k = REPEATS[std::max(0, repeat->value())];
-        if (!editing || d != r.date || k != r.repeat) r.day = atoi(d.c_str() + 8);
+        if (!update || d != r.date || k != r.repeat) r.day = atoi(d.c_str() + 8);
         r.date = d;
         r.repeat = k;
         Cents o = parse_money(out->value()), i = parse_money(in->value());
@@ -1810,7 +1804,7 @@ struct Reminders : Child {
         r.memo = trim(memo->value());
         r.notice = parse_notice(trim(notice->value()));
         bool ok = commit([&] {
-            if (editing) *led.reminder(editing) = r;
+            if (update) *led.reminder(editing) = r;
             else { r.id = Ledger::next_id(); led.reminders.push_back(r); }
         });
         if (ok) clear_form();
@@ -2146,6 +2140,16 @@ static void change_language(int l) {
     if (!o) error(T("Could not write ") + language_file().string());
 }
 
+// Text fields use some Ctrl keys themselves, so look for menu shortcuts first.
+static int dispatch(int e, Fl_Window *w) {
+    if (e == FL_KEYBOARD && Fl::event_state(FL_CTRL) && !Fl::modal())
+        if (const Fl_Menu_Item *m = MENU->test_shortcut()) {
+            m->do_callback(root);
+            return 1;
+        }
+    return Fl::handle_(e, w);
+}
+
 int main(int argc, char **argv) {
     load_language();
     const char *home = getenv("HOME");
@@ -2195,6 +2199,7 @@ int main(int argc, char **argv) {
         if (!(Fl::event() == FL_SHORTCUT && Fl::event_key() == FL_Escape)) w->hide();
     });
     refresh_all();
+    Fl::event_dispatch(dispatch);
     root->show();
     open_window(REGISTER);
     show_due();
