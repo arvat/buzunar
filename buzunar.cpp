@@ -704,8 +704,8 @@ static const Fl_Color NAVY = fl_rgb_color(0, 0, 128), DESKTOP = fl_rgb_color(32,
 // ------------------------------------------------------------------- looks
 // The windows, buttons and icons can imitate several old systems. All of it is
 // drawn here by code; there are no original pictures or logos.
-enum { WIN311, WIN95, WINXP, MAC7, NEXT, KDE2, GNOME1, CDE, NLOOKS };
-enum { ICON_COLOR, ICON_SOFT, ICON_GREY, ICON_MONO };
+enum { WIN311, WIN95, WINXP, MAC9, NEXT, KDE2, GNOME1, CDE, NLOOKS };
+enum { ICON_COLOR, ICON_SOFT, ICON_GREY };
 static int look_id = WIN311;
 
 struct Look {
@@ -726,8 +726,8 @@ static const Look LOOKS[NLOOKS] = {
      {rgb(0x808080), rgb(0x808080)}, rgb(0xC0C0C0), rgb(0xC0C0C0), ICON_COLOR, 18, false},
     {"Windows XP", {236, 233, 216}, rgb(0x3A6EA5), rgb(0x316AC5), rgb(0xF4F7FC), {rgb(0x3C8CF8), rgb(0x0050D8)}, FL_WHITE,
      {rgb(0xA8C0EC), rgb(0x7A96DF)}, rgb(0xE4ECFA), rgb(0xECE9D8), ICON_SOFT, 24, true},
-    {"Mac System 7", {222, 222, 222}, rgb(0x808080), FL_BLACK, FL_WHITE, {FL_WHITE, FL_WHITE}, FL_BLACK,
-     {FL_WHITE, FL_WHITE}, rgb(0x909090), FL_WHITE, ICON_MONO, 18, false},
+    {"Mac OS 9", {221, 221, 221}, rgb(0x63639C), rgb(0x333399), rgb(0xF3F3FA), {rgb(0xCCCCCC), rgb(0xCCCCCC)}, FL_BLACK,
+     {rgb(0xDDDDDD), rgb(0xDDDDDD)}, rgb(0x808080), rgb(0xDDDDDD), ICON_SOFT, 18, false},
     {"NeXTSTEP", {170, 170, 170}, rgb(0x555577), rgb(0x555555), rgb(0xEEEEEE), {FL_BLACK, FL_BLACK}, FL_WHITE,
      {rgb(0x7C7C7C), rgb(0x7C7C7C)}, FL_WHITE, rgb(0xAAAAAA), ICON_GREY, 20, false},
     {"KDE 2", {222, 222, 222}, rgb(0x3B6A93), rgb(0x0A5F89), rgb(0xEEF6FF), {rgb(0x0A5F89), rgb(0x86BBD8)}, FL_WHITE,
@@ -768,6 +768,18 @@ static void round_border(int x, int y, int w, int h, Fl_Color c) {
 }
 
 // Replacements for the FLTK boxes that draw buttons, fields and headings.
+static void mac_box(int x, int y, int w, int h, Fl_Color c, bool down) {
+    fl_color(down ? fl_color_average(FL_BLACK, c, .35f) : c);
+    fl_rectf(x + 1, y + 1, w - 2, h - 2);
+    bevel(x + 1, y + 1, w - 2, h - 2, down ? rgb(0x666666) : FL_WHITE, down ? rgb(0xBBBBBB) : rgb(0x999999));
+    round_border(x, y, w, h, FL_BLACK);
+}
+// A sunken edge around a black line, as around Mac OS 9 fields and lists.
+static void mac_edge(int x, int y, int w, int h) {
+    bevel(x, y, w, h, rgb(0xAAAAAA), FL_WHITE);
+    fl_color(FL_BLACK);
+    fl_rect(x + 1, y + 1, w - 2, h - 2);
+}
 static void up_box(int x, int y, int w, int h, Fl_Color c) {
     Fl_Color light = fl_color_average(FL_WHITE, c, .7f), dark = fl_color_average(FL_BLACK, c, .4f);
     if (w < 6 || h < 6) { fl_color(c); fl_rectf(x, y, w, h); return; }
@@ -777,18 +789,21 @@ static void up_box(int x, int y, int w, int h, Fl_Color c) {
         bevel(x, y, w, h, light, dark, 2);
         return;
     }
-    if (look_id == MAC7) { fl_color(FL_WHITE); fl_rectf(x + 1, y + 1, w - 2, h - 2); }
-    else gradient(x + 1, y + 1, w - 2, h - 2, fl_color_average(FL_WHITE, c, .9f), fl_color_average(FL_BLACK, c, .06f), true);
-    round_border(x, y, w, h, look_id == MAC7 ? FL_BLACK : look_id == WINXP ? rgb(0x003C74) : dark);
+    if (look_id == MAC9) return mac_box(x, y, w, h, c, false);
+    gradient(x + 1, y + 1, w - 2, h - 2, fl_color_average(FL_WHITE, c, .9f), fl_color_average(FL_BLACK, c, .06f), true);
+    round_border(x, y, w, h, look_id == WINXP ? rgb(0x003C74) : dark);
 }
 static void down_box(int x, int y, int w, int h, Fl_Color c) {
+    if (look_id == MAC9 && c == FL_GRAY) return mac_box(x, y, w, h, c, true);      // a pressed button
     fl_color(c);
     fl_rectf(x, y, w, h);
     if (look_id == CDE) bevel(x, y, w, h, fl_color_average(FL_BLACK, FL_GRAY, .4f), fl_color_average(FL_WHITE, FL_GRAY, .7f), 2);
-    else { fl_color(look_id == MAC7 ? FL_BLACK : look_id == WINXP ? rgb(0x7F9DB9) : rgb(0x808080)); fl_rect(x, y, w, h); }
+    else if (look_id == MAC9) mac_edge(x, y, w, h);
+    else { fl_color(look_id == WINXP ? rgb(0x7F9DB9) : rgb(0x808080)); fl_rect(x, y, w, h); }
 }
 static void down_frame(int x, int y, int w, int h, Fl_Color) {
-    fl_color(look_id == MAC7 ? FL_BLACK : look_id == WINXP ? rgb(0x7F9DB9) : rgb(0x808080));
+    if (look_id == MAC9) return mac_edge(x, y, w, h);
+    fl_color(look_id == WINXP ? rgb(0x7F9DB9) : rgb(0x808080));
     fl_rect(x, y, w, h);
     fl_color(FL_WHITE);
     fl_rect(x + 1, y + 1, w - 2, h - 2);
@@ -796,15 +811,14 @@ static void down_frame(int x, int y, int w, int h, Fl_Color) {
 static void thin_up_box(int x, int y, int w, int h, Fl_Color c) {
     fl_color(c);
     fl_rectf(x, y, w, h);
-    if (look_id == MAC7) { fl_color(FL_BLACK); fl_rectf(x, y + h - 1, w, 1); fl_rectf(x + w - 1, y, 1, h); }
-    else bevel(x, y, w, h, fl_color_average(FL_WHITE, c, .7f), fl_color_average(FL_BLACK, c, .25f));
+    bevel(x, y, w, h, fl_color_average(FL_WHITE, c, .7f), fl_color_average(FL_BLACK, c, .25f));
 }
 
 static void apply_look() {
     struct Box { Fl_Boxtype type; Fl_Box_Draw_F *ours, *fltk; };
     static Box boxes[] = {{FL_UP_BOX, up_box, nullptr}, {FL_DOWN_BOX, down_box, nullptr},
                           {FL_DOWN_FRAME, down_frame, nullptr}, {FL_THIN_UP_BOX, thin_up_box, nullptr}};
-    bool ours = look_id == WINXP || look_id == MAC7 || look_id == KDE2 || look_id == CDE;
+    bool ours = look_id == WINXP || look_id == MAC9 || look_id == KDE2 || look_id == CDE;
     for (auto &b : boxes) {
         if (!b.fltk) b.fltk = Fl::get_boxtype(b.type);
         Fl::set_boxtype(b.type, ours ? b.ours : b.fltk, Fl::box_dx(b.type), Fl::box_dy(b.type),
@@ -1065,8 +1079,7 @@ struct Child : Fl_Double_Window {
                 int s = look_id == CDE ? 20 : 18;
                 return {b == CONTROL ? 4 : b == MINIMIZE ? r - 5 - 2 * s : r - 4 - s, 4, s};
             }
-            case MAC7: if (b == MINIMIZE) return {0, 0, 0};             // double click on the title
-                return {b == CONTROL ? 13 : r - 24, 8, 11};
+            case MAC9: return {b == CONTROL ? 9 : b == MAXIMIZE ? r - 39 : r - 22, 6, 13};
             case NEXT: if (b == MAXIMIZE) return {0, 0, 0};             // double click on the title
                 return {b == MINIMIZE ? 7 : r - 22, 6, 15};
             case WINXP: return {b == CONTROL ? r - 25 : b == MAXIMIZE ? r - 47 : r - 69, 4, 20};
@@ -1143,14 +1156,16 @@ struct Child : Fl_Double_Window {
             sign(b, X + (b == CONTROL ? 5 : 6), Y + 5, 9, FL_WHITE);
             return;
         }
-        case MAC7:
+        case MAC9:
             if (active_child != this) return;
-            fl_color(FL_WHITE);
-            fl_rectf(X - 1, Y - 1, S + 2, S + 2);
-            fl_color(FL_BLACK);
-            fl_rect(X, Y, S, S);
-            if (b == MAXIMIZE) fl_rect(X, Y, 7, 7);
-            if (down) { fl_line(X, Y, X + S - 1, Y + S - 1); fl_line(X + S - 1, Y, X, Y + S - 1); }
+            fl_color(look().title[0]);
+            fl_rectf(X - 2, Y - 1, S + 4, S + 2);
+            bevel(X, Y, S, S, rgb(0x888888), FL_WHITE);
+            gradient(X + 2, Y + 2, S - 4, S - 4, down ? rgb(0x666666) : rgb(0xAAAAAA), down ? rgb(0x999999) : rgb(0xF4F4F4), true);
+            fl_color(rgb(0x222222));
+            fl_rect(X + 1, Y + 1, S - 2, S - 2);
+            if (b == MAXIMIZE) fl_rect(X + 1, Y + 1, 7, 7);
+            if (b == MINIMIZE) { fl_rectf(X + 1, Y + 5, S - 2, 1); fl_rectf(X + 1, Y + 7, S - 2, 1); }
             return;
         case CDE:
             fl_color(active_child == this ? look().title[0] : look().idle[0]);
@@ -1185,7 +1200,7 @@ struct Child : Fl_Double_Window {
         if (look_id == WINXP) {
             fl_color(c[1]);
             for (int i = 0; i < 3; i++) fl_rect(i, i, W - 2 * i, h() - 2 * i);
-        } else if (look_id == MAC7) fl_rect(0, 0, W, h());
+        } else if (look_id == MAC9) { fl_rect(0, 0, W, h()); bevel(1, 1, W - 2, h() - 2, FL_WHITE, rgb(0x888888)); }
         else if (look_id == CDE) bevel(0, 0, W, h(), FL_WHITE, fl_color_average(FL_BLACK, FL_GRAY, .5f), 2);
         else if (look_id == KDE2) { fl_rect(0, 0, W, h()); bevel(1, 1, W - 2, h() - 2, FL_WHITE, rgb(0x808080)); }
         else fl_draw_box(FL_UP_FRAME, 0, 0, W, h(), FL_GRAY);
@@ -1195,8 +1210,18 @@ struct Child : Fl_Double_Window {
         switch (look_id) {
             case WIN311: fl_color(FL_BLACK); fl_rectf(3, 3, W - 6, 20); x = 23; bw = W - 65; break;
             case WINXP: gradient(0, 0, W, 28, c[0], c[1], true); text_x = 10; text_w = W - 85; align = FL_ALIGN_LEFT; break;
-            case MAC7: fl_color(FL_WHITE); fl_rectf(1, 1, W - 2, 24); fl_color(FL_BLACK); fl_rectf(0, 25, W, 1);
-                if (active) for (int i = 0; i < 6; i++) fl_rectf(4, 8 + 2 * i, W - 8, 1);
+            case MAC9:
+                fl_color(c[0]);
+                fl_rectf(2, 2, W - 4, 22);
+                fl_color(active ? rgb(0x555555) : rgb(0xAAAAAA));
+                fl_rectf(1, 24, W - 2, 1);
+                if (active)                  // ridges
+                    for (int i = 0; i < 6; i++) {
+                        fl_color(FL_WHITE);
+                        fl_rectf(26, 7 + 2 * i, W - 70, 1);
+                        fl_color(rgb(0x777777));
+                        fl_rectf(27, 8 + 2 * i, W - 70, 1);
+                    }
                 break;
             case GNOME1: gradient(x, y, bw, H, c[0], c[1], true); break;
             default: gradient(x, y, bw, H, c[0], c[1], false);
@@ -1207,7 +1232,7 @@ struct Child : Fl_Double_Window {
         if (look_id == WIN95 || look_id == KDE2) { text_x = 9; text_w = W - 72; align = FL_ALIGN_LEFT; }
         fl_font(FL_HELVETICA_BOLD, FL_NORMAL_SIZE);
         int tw = std::min(text_w, (int)fl_width(caption.c_str()));
-        if (look_id == MAC7) { fl_color(FL_WHITE); fl_rectf((W - tw) / 2 - 8, 4, tw + 16, 20); text_x = 40; text_w = W - 80; }
+        if (look_id == MAC9) { fl_color(c[0]); fl_rectf((W - tw) / 2 - 8, 5, tw + 16, 17); text_x = 40; text_w = W - 80; }
         if (look_id == KDE2 && active) {      // dots between the title and the buttons
             fl_color(fl_color_average(FL_WHITE, c[1], .5f));
             for (int dx = text_x + tw + 10; dx < W - 66; dx += 4)
@@ -1241,7 +1266,7 @@ struct Child : Fl_Double_Window {
                 if (Fl::event_clicks()) {
                     Fl::event_clicks(0);
                     mode = 0;
-                    if (look_id == MAC7) minimize(); else maximize();
+                    if (look_id == MAC9) minimize(); else maximize();
                 }
                 else mode = 1;
             } else if (ex > w() - 16 && ey > h() - 16) mode = 2;
@@ -2127,11 +2152,8 @@ struct Desk : Fl_Window {
         resizable(nullptr);
     }
     void draw() override {
-        if (look_id == MAC7)                 // grey made of black and white dots
-            fl_draw_image([](void *, int x, int y, int w, uchar *p) {
-                for (int i = 0; i < w; i++) p[i] = (x + i + y) % 2 ? 255 : 90;
-            }, nullptr, 0, 0, w(), h(), 1);
-        else { fl_color(look().desktop); fl_rectf(0, 0, w(), h()); }
+        fl_color(look().desktop);
+        fl_rectf(0, 0, w(), h());
         draw_children();
     }
     void resize(int x, int y, int w, int h) override {
@@ -2239,11 +2261,11 @@ static void paint_icon(int icon, int X, int Y) {
 }
 
 // Changes the drawn icon into the style of the look: softer colours with a
-// shadow, four shades of grey, or only black and white dots.
+// shadow, or four shades of grey.
 static void draw_icon(int icon, int X, int Y) {
     const int style = look().icons, W = 36, H = 31;
     if (style == ICON_COLOR) return paint_icon(icon, X, Y);
-    static Fl_RGB_Image *made[4][NWIN];
+    static Fl_RGB_Image *made[3][NWIN];
     Fl_RGB_Image *&image = made[style][icon];
     if (!image) {
         vector<uchar> in(W * H * 3);
@@ -2272,7 +2294,6 @@ static void draw_icon(int icon, int X, int Y) {
                 q[3] = 255;
                 int light = (p[0] * 30 + p[1] * 59 + p[2] * 11) / 100;
                 if (style == ICON_GREY) q[0] = q[1] = q[2] = uchar((light + 42) / 85 * 85);
-                else if (style == ICON_MONO) q[0] = q[1] = q[2] = light > 185 || (light > 100 && (x + y) % 2) ? 255 : 0;
                 else for (int i = 0; i < 3; i++)      // light from above, and no hard black
                     q[i] = uchar(light < 8 ? 60 + 12 * i : p[i] + (255 - p[i]) * (H - y) / (H * 2));
             }
@@ -2433,7 +2454,7 @@ static Fl_Menu_Item MENU[] = {
         {"Windows 3.11", 0, CMD(140 + WIN311), FL_MENU_RADIO},
         {"Windows 95", 0, CMD(140 + WIN95), FL_MENU_RADIO},
         {"Windows XP", 0, CMD(140 + WINXP), FL_MENU_RADIO},
-        {"Mac System 7", 0, CMD(140 + MAC7), FL_MENU_RADIO},
+        {"Mac OS 9", 0, CMD(140 + MAC9), FL_MENU_RADIO},
         {"NeXTSTEP", 0, CMD(140 + NEXT), FL_MENU_RADIO},
         {"KDE 2", 0, CMD(140 + KDE2), FL_MENU_RADIO},
         {"GNOME 1", 0, CMD(140 + GNOME1), FL_MENU_RADIO},
@@ -2508,6 +2529,7 @@ static void change_look(int l) {
 }
 static void load_look() {
     string s = read_config("look");
+    if (s == "Mac System 7") s = "Mac OS 9";      // this look replaced it
     for (int i = 0; i < NLOOKS; i++) if (s == LOOKS[i].name) look_id = i;
     apply_look();
 }
