@@ -53,7 +53,7 @@ If the data file does not exist, Buzunar creates it.
 - Income and expense report, and a yearly graph
 - Reconciling with a bank statement
 - English, Romanian and Russian interface
-- Eight classic looks in the **Look** menu: Windows 3.11, Windows 95, Windows XP, Mac System 7, NeXTSTEP, KDE 2, GNOME 1 and CDE
+- Eight classic looks in the **Look** menu: Windows 3.11, Windows 95, Windows XP, Mac OS 9, NeXTSTEP, KDE 2, GNOME 1 and CDE
 - Windows inside the main window that you can move, resize, maximize and minimize to icons
 
 ## Data file
