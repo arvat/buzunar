@@ -47,7 +47,7 @@ If the data file does not exist, Buzunar creates it.
 
 ## Features
 
-- Accounts and a register with a running balance
+- Accounts and a register with a running balance, shown by month and year
 - Income and expense categories with monthly budgets
 - Reminders for upcoming bills and income, one-time or repeating, with a month calendar
 - Income and expense report, and a yearly graph
@@ -60,6 +60,10 @@ If the data file does not exist, Buzunar creates it.
 ## Text and windows too small?
 
 Buzunar picks a size for your screen when it starts. To change it, use **Settings > Size** (100% to 300%), or press **Ctrl +** and **Ctrl -**. The size is remembered. **Settings > Size > Automatic** goes back to the size for your screen.
+
+## The register shows one month
+
+The register opens on the current month. Use the arrows next to the month to go back or forward, or choose a month and a year. **(all months)** and **(all years)** show everything. The balance always counts all transactions, also the hidden ones.
 
 ## Data file
 
