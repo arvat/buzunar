@@ -106,6 +106,11 @@ static const struct { const char *en, *ro, *ru; } TEXTS[] = {
     {"Close", "Închide", "Закрыть"},
     // fields and columns
     {"Account:", "Cont:", "Счёт:"},
+    {"Month:", "Luna:", "Месяц:"},
+    {"(all months)", "(toate lunile)", "(все месяцы)"},
+    {"(all years)", "(toți anii)", "(все годы)"},
+    {"Shown: ", "Afișate: ", "Показано: "},
+    {" of ", " din ", " из "},
     {"Find:", "Caută:", "Поиск:"},
     {"Date", "Data", "Дата"},
     {"Num", "Nr.", "Номер"},
@@ -882,6 +887,7 @@ static void apply_look() {
 
 static Ledger led;
 static string cur_acct;     // the account shown in all windows
+static int show_year = this_year(), show_month = now().tm_mon + 1;     // in the register; 0 shows all
 
 struct Child;
 static vector<Child *> wins;
@@ -1064,6 +1070,19 @@ struct Table : Fl_Table_Row {
         redraw();
     }
     void unselect() { selected = -1; select_all_rows(0); redraw(); }
+    void draw() override {      // in a long list the handle must not get too small to grab
+        if (vscrollbar->slider_size() < .1f) vscrollbar->slider_size(.1);
+        Fl_Table_Row::draw();
+    }
+    int handle(int e) override {
+        if (e == FL_MOUSEWHEEL && Fl::event_dy() && vscrollbar->visible()) {      // three rows at a time
+            double to = vscrollbar->value() + Fl::event_dy() * 3 * px(21);
+            vscrollbar->Fl_Slider::value(vscrollbar->clamp(to));
+            vscrollbar->do_callback();
+            return 1;
+        }
+        return Fl_Table_Row::handle(e);
+    }
     void draw_cell(TableContext c, int R, int C, int X, int Y, int W, int H) override {
         if (c == CONTEXT_COL_HEADER) {
             fl_push_clip(X, Y, W, H);
@@ -1443,21 +1462,36 @@ static bool account_in_use(const string &n) {
 
 // ----------------------------------------------------------------- register
 struct Register : Child {
-    Choice *pick, *cat;
+    Choice *pick, *cat, *month, *year;
     Fl_Input *find, *date, *num, *payee, *out, *in, *memo;
-    Fl_Box *total;
+    Fl_Box *total, *shown;
     Fl_Button *update_button;
     Table *table;
     int editing = 0;
     string shown_acct;
 
-    Register() : Child("Register", 860, 500) {
+    Register() : Child("Register", 860, 530) {
         pick = account_picker();
         find = input(300, 36, 150, "Find:");
         find->when(FL_WHEN_CHANGED);
         on(find, [this] { refresh(); });
         total = text(470, 36, 378, 24, "", GROW_X, FL_ALIGN_RIGHT, true);
-        table = put(new Table(12, 70, 836, 306,
+        button(75, 68, 28, "@<", [this] { step(-1); });
+        month = put(new Choice(107, 69, 130, 24));
+        year = put(new Choice(241, 69, 110, 24));
+        button(355, 68, 28, "@>", [this] { step(1); });
+        text(4, 69, 68, 24, "Month:", 0, FL_ALIGN_RIGHT);
+        vector<string> months = {T("(all months)")};
+        for (auto m : MONTHS) months.push_back(T(m));
+        month->set(months);
+        for (auto c : {month, year})
+            on(c, [this] {
+                show_month = month->value();
+                show_year = year->value() > 0 ? atoi(year->get().c_str()) : 0;
+                show_period();
+            });
+        shown = text(470, 69, 378, 24, "", GROW_X, FL_ALIGN_RIGHT);
+        table = put(new Table(12, 100, 836, 306,
             {{"Date", 90, FL_ALIGN_LEFT}, {"Num", 60, FL_ALIGN_LEFT}, {"Payee", 180, FL_ALIGN_LEFT},
              {"Category", 120, FL_ALIGN_LEFT}, {"Payment", 95, FL_ALIGN_RIGHT},
              {"Clr", 34, FL_ALIGN_CENTER}, {"Deposit", 95, FL_ALIGN_RIGHT},
@@ -1465,18 +1499,18 @@ struct Register : Child {
         table->stripes = true;
         table->click = [this](int r) { edit(table->data[r].id); };
         const int A = FL_ALIGN_TOP_LEFT;
-        date = input(12, 402, 100, "Date", MOVE_Y, A);
-        num = input(120, 402, 70, "Num", MOVE_Y, A);
-        payee = input(198, 402, 390, "Payee", MOVE_Y | GROW_X, A);
-        out = input(596, 402, 122, "Payment (out)", MOVE_Y | MOVE_X, A);
-        in = input(726, 402, 122, "Deposit (in)", MOVE_Y | MOVE_X, A);
-        cat = put(new Choice(12, 454, 178, 24, T("Category")), MOVE_Y);
+        date = input(12, 432, 100, "Date", MOVE_Y, A);
+        num = input(120, 432, 70, "Num", MOVE_Y, A);
+        payee = input(198, 432, 390, "Payee", MOVE_Y | GROW_X, A);
+        out = input(596, 432, 122, "Payment (out)", MOVE_Y | MOVE_X, A);
+        in = input(726, 432, 122, "Deposit (in)", MOVE_Y | MOVE_X, A);
+        cat = put(new Choice(12, 484, 178, 24, T("Category")), MOVE_Y);
         cat->align(A);
-        memo = input(198, 454, 254, "Memo", MOVE_Y | GROW_X, A);
-        button(462, 453, 92, "Record", [this] { record(false); }, MOVE_Y | MOVE_X);
-        update_button = button(560, 453, 92, "Update", [this] { record(true); }, MOVE_Y | MOVE_X);
-        button(658, 453, 92, "Clear", [this] { clear_form(); }, MOVE_Y | MOVE_X);
-        button(756, 453, 92, "Delete", [this] { erase(); }, MOVE_Y | MOVE_X);
+        memo = input(198, 484, 254, "Memo", MOVE_Y | GROW_X, A);
+        button(462, 483, 92, "Record", [this] { record(false); }, MOVE_Y | MOVE_X);
+        update_button = button(560, 483, 92, "Update", [this] { record(true); }, MOVE_Y | MOVE_X);
+        button(658, 483, 92, "Clear", [this] { clear_form(); }, MOVE_Y | MOVE_X);
+        button(756, 483, 92, "Delete", [this] { erase(); }, MOVE_Y | MOVE_X);
         for (auto i : {date, num, payee, out, in, memo}) {
             i->when(FL_WHEN_ENTER_KEY_ALWAYS);
             on(i, [this] { record(editing != 0); });
@@ -1490,12 +1524,23 @@ struct Register : Child {
         caption = string(T("Register")) + ": " + cur_acct;
         if (editing && !led.txn(editing)) clear_form();
         if (shown_acct != cur_acct) { shown_acct = cur_acct; clear_form(); }
+        std::set<int, std::greater<int>> years = {this_year()};
+        if (show_year) years.insert(show_year);
+        for (auto &t : led.txns) if (t.account == cur_acct) years.insert(atoi(t.date.c_str()));
+        vector<string> lines = {T("(all years)")};
+        for (int y : years) lines.push_back(std::to_string(y));
+        year->set(lines);
+        year->value(show_year ? 1 + (int)std::distance(years.begin(), years.find(show_year)) : 0);
+        month->value(show_month);
+        int count = 0;
         vector<Table::Row> rows;
         Cents bal = led.account(cur_acct)->opening;
         string needle = lower(trim(find->value()));
         for (auto &t : led.txns) {
             if (t.account != cur_acct) continue;
             bal += t.amount;
+            count++;
+            if (!in_period(t.date)) continue;
             if (lower(t.payee + "\n" + t.category + "\n" + t.memo + "\n" + t.num).find(needle) == string::npos)
                 continue;
             Table::Row r;
@@ -1506,7 +1551,28 @@ struct Register : Child {
         }
         table->set(rows, true);
         total->copy_label((T("Ending balance: ") + money(bal)).c_str());
+        shown->copy_label((T("Shown: ") + std::to_string(rows.size()) + T(" of ") + std::to_string(count)).c_str());
         redraw();
+    }
+    static bool in_period(const string &date) {      // YYYY-MM-DD
+        return (!show_year || atoi(date.c_str()) == show_year) &&
+               (!show_month || atoi(date.c_str() + 5) == show_month);
+    }
+    void show_period() {
+        clear_form();
+        refresh();
+    }
+    // One month back or forward, or one year if all months are shown.
+    void step(int n) {
+        if (!show_year) show_year = this_year();
+        int y = show_year, m = show_month;
+        if (!m) y += n;
+        else if ((m += n) < 1) { m = 12; y--; }
+        else if (m > 12) { m = 1; y++; }
+        if (y < 1 || y > 9999) return;
+        show_year = y;
+        show_month = m;
+        show_period();
     }
     void edit(int id) {
         Txn *t = led.txn(id);
@@ -1548,7 +1614,13 @@ struct Register : Child {
             if (update) *led.txn(editing) = t;
             else { t.id = Ledger::next_id(); led.txns.push_back(t); }
         });
-        if (ok) { clear_form(); payee->take_focus(); }
+        if (!ok) return;
+        if (!in_period(t.date)) {      // go where the transaction is, so it does not seem lost
+            show_year = atoi(t.date.c_str());
+            show_month = atoi(t.date.c_str() + 5);
+        }
+        show_period();
+        payee->take_focus();
     }
     void erase() {
         Txn *t = editing ? led.txn(editing) : nullptr;
@@ -2273,6 +2345,12 @@ struct Desk : Fl_Window {
     }
 };
 
+// Puts a window on the desk, no larger than the desk, so nothing is cut off.
+static void place(Child *c, int x, int y, int w, int h) {
+    w = std::min(w, desk->w());
+    h = std::min(h, desk->h());
+    c->resize(std::max(0, std::min(x, desk->w() - w)), std::max(0, std::min(y, desk->h() - h)), w, h);
+}
 static void open_window(int which) {
     Child *&c = wins[which];
     if (!c) {
@@ -2289,8 +2367,7 @@ static void open_window(int which) {
         c->which = which;
         c->to_pixels();
         desk->add(c);
-        c->position(std::max(0, std::min(px(16 + 24 * which), desk->w() - c->w())),
-                    std::max(0, std::min(px(12 + 22 * which), desk->h() - c->h())));
+        place(c, px(16 + 24 * which), px(12 + 22 * which), c->w(), c->h());
     }
     c->minimized = false;
     layout_icons();
@@ -2655,7 +2732,7 @@ static void rebuild_windows(const std::function<void()> &change, double ratio = 
     for (auto &p : open) {
         open_window(p.which);
         Child *c = wins[p.which];
-        c->resize(p.x, p.y, std::max(c->w0, p.w), std::max(c->h0, p.h));
+        place(c, p.x, p.y, std::max(c->w0, p.w), std::max(c->h0, p.h));
         if (p.max) c->maximize();
         if (p.min) c->minimize();
     }
