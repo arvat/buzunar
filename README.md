@@ -1,14 +1,14 @@
 # Buzunar
 
-A small personal money manager for Linux with the look of Windows 3.11. *Buzunar* is Romanian for "pocket".
+A small personal money manager for Linux and macOS with the look of Windows 3.11. *Buzunar* is Romanian for "pocket".
 
-It is one C++ file, runs on the X Window System, and keeps all your data in one plain text file.
+It is one C++ file, runs on the X Window System or on macOS, and keeps all your data in one plain text file.
 
 ![Buzunar](buzunar-preview.png)
 
-## How to compile and run
+## How to compile and run on Linux
 
-Tested on Ubuntu 24.04.
+Tested on Ubuntu 24.04. For a Mac, see [macOS](#macos) below.
 
 **1. Install the compiler and the FLTK library**
 
@@ -26,7 +26,7 @@ make
 Or without `make`:
 
 ```bash
-g++ -O2 buzunar.cpp -o buzunar $(fltk-config --cxxflags --ldflags)
+g++ -std=c++17 -O2 buzunar.cpp -o buzunar $(fltk-config --cxxflags --ldflags)
 ```
 
 **3. Run**
@@ -44,6 +44,28 @@ If the data file does not exist, Buzunar creates it.
 
 - `fltk-config: command not found` or `FL/Fl.H: No such file`: step 1 is missing.
 - `undefined reference to Fl...`: the `$(fltk-config ...)` part must come after `buzunar.cpp`.
+
+## macOS
+
+The macOS version is new. The code compiles for Apple Silicon and Intel, but it has not been tried on a real Mac yet.
+
+**1. Install the compiler, and FLTK 1.3 with [Homebrew](https://brew.sh)**
+
+```bash
+xcode-select --install
+brew install fltk@1.3
+```
+
+**2. Go to the folder with `buzunar.cpp` and `Makefile`, compile and run**
+
+```bash
+make
+./buzunar
+```
+
+**Optional:** `make app` makes `Buzunar.app`, which you can move to the Applications folder. It works on the Mac where it was made, because it uses the FLTK installed there.
+
+Shortcuts use **Cmd** in place of **Ctrl**. The data file is the same as on Linux, so you can copy it between them.
 
 ## Features
 
