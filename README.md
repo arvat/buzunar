@@ -52,9 +52,14 @@ If the data file does not exist, Buzunar creates it.
 - Reminders for upcoming bills and income, one-time or repeating, with a month calendar
 - Income and expense report, and a yearly graph
 - Reconciling with a bank statement
-- English, Romanian and Russian interface
-- Eight classic looks in the **Look** menu: Windows 3.11, Windows 95, Windows XP, Mac OS 9, NeXTSTEP, KDE 2, GNOME 1 and CDE
+- English, Romanian and Russian interface, in **Settings > Language**
+- Eight classic looks in **Settings > Look**: Windows 3.11, Windows 95, Windows XP, Mac OS 9, NeXTSTEP, KDE 2, GNOME 1 and CDE
+- Everything can be made larger for laptops with a high-resolution screen
 - Windows inside the main window that you can move, resize, maximize and minimize to icons
+
+## Text and windows too small?
+
+Buzunar picks a size for your screen when it starts. To change it, use **Settings > Size** (100% to 300%), or press **Ctrl +** and **Ctrl -**. The size is remembered. **Settings > Size > Automatic** goes back to the size for your screen.
 
 ## Data file
 
@@ -73,7 +78,7 @@ The fields of a `REMINDER` line are next date, repeat (`once`, `weekly`, `monthl
 
 Every change is saved at once, and the previous version is kept next to it with `.bak` added to the name. You can edit the file by hand; then choose **File > Reload from disk**.
 
-The chosen language and look are stored in `~/.config/buzunar`.
+The chosen language, look and size are stored in `~/.config/buzunar`.
 
 ## Limitations
 
