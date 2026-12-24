@@ -1,8 +1,9 @@
-// Buzunar - a Windows 3.11 style money manager for Linux / X Window System
+// Buzunar - a Windows 3.11 style money manager for Linux (X Window System) and macOS
 //
 // Author:  Arvat Vladimir
-// Install: sudo apt install g++ libfltk1.3-dev
-// Build:   g++ -O2 buzunar.cpp -o buzunar $(fltk-config --cxxflags --ldflags)
+// Linux:   sudo apt install g++ make libfltk1.3-dev
+// macOS:   brew install fltk@1.3
+// Build:   make
 // Run:     ./buzunar [path/to/buzunar.txt]
 // Default data file: ~/buzunar/buzunar.txt
 
@@ -513,7 +514,12 @@ struct Ledger {
         struct stat s;
         if (stat(p.c_str(), &s)) return "";
         std::ostringstream o;
-        o << s.st_mtim.tv_sec << '.' << s.st_mtim.tv_nsec << ' ' << s.st_size << ' ' << s.st_ino;
+#ifdef __APPLE__
+        const timespec &t = s.st_mtimespec;
+#else
+        const timespec &t = s.st_mtim;
+#endif
+        o << t.tv_sec << '.' << t.tv_nsec << ' ' << s.st_size << ' ' << s.st_ino;
         return o.str();
     }
 
@@ -1445,12 +1451,26 @@ struct Child : Fl_Double_Window {
     }
 };
 
+// Puts a window of this program above its neighbours. FLTK has no function for it.
+#ifdef __APPLE__
+extern "C" void objc_msgSend(void);
+extern "C" void *sel_registerName(const char *);
+static void raise_window(Fl_Window *w) {
+    void *win = (void *)fl_xid(w), *desk_win = (void *)fl_xid(w->window());
+    // [desk_win removeChildWindow:win];  [desk_win addChildWindow:win ordered:NSWindowAbove];
+    ((void (*)(void *, void *, void *))objc_msgSend)(desk_win, sel_registerName("removeChildWindow:"), win);
+    ((void (*)(void *, void *, void *, long))objc_msgSend)(desk_win, sel_registerName("addChildWindow:ordered:"), win, 1L);
+}
+#else
+static void raise_window(Fl_Window *w) { XRaiseWindow(fl_display, fl_xid(w)); }
+#endif
+
 static void bring_to_front(Child *c) {
     active_child = c;
-    // FLTK gives mouse clicks to the last child of the desk, not to the window X
-    // shows on top, so keep the order of the children the same as on the screen.
+    // FLTK gives mouse clicks to the last child of the desk, not to the window
+    // that is on top, so keep the order of the children the same as on the screen.
     desk->insert(*c, desk->children());
-    if (c->shown()) XRaiseWindow(fl_display, fl_xid(c));
+    if (c->shown()) raise_window(c);
     for (auto w : wins) if (w) w->redraw();
 }
 
@@ -2635,22 +2655,23 @@ static void run_menu(Fl_Widget *, void *p) {
 }
 
 #define CMD(n) run_menu, (void *)(long)(n)
+// FL_COMMAND is Ctrl on Linux and Cmd on macOS.
 static Fl_Menu_Item MENU[] = {
     {"&File", 0, 0, 0, FL_SUBMENU},
-        {"&New or open...", FL_CTRL + 'o', CMD(100)},
+        {"&New or open...", FL_COMMAND + 'o', CMD(100)},
         {"&Reload from disk", 0, CMD(101)},
         {"&Backup copy...", 0, CMD(102), FL_MENU_DIVIDER},
-        {"E&xit", FL_CTRL + 'q', CMD(103)}, {0},
+        {"E&xit", FL_COMMAND + 'q', CMD(103)}, {0},
     {"&Activities", 0, 0, 0, FL_SUBMENU},
-        {"&Register", FL_CTRL + 'r', CMD(REGISTER)},
-        {"Re&minders", FL_CTRL + 'm', CMD(REMINDERS)},
+        {"&Register", FL_COMMAND + 'r', CMD(REGISTER)},
+        {"Re&minders", FL_COMMAND + 'm', CMD(REMINDERS)},
         {"Re&concile", 0, CMD(RECONCILE)}, {0},
     {"&Lists", 0, 0, 0, FL_SUBMENU},
         {"&Accounts", 0, CMD(ACCOUNTS)},
-        {"&Categories and budget", FL_CTRL + 'b', CMD(BUDGET)}, {0},
+        {"&Categories and budget", FL_COMMAND + 'b', CMD(BUDGET)}, {0},
     {"&Reports", 0, 0, 0, FL_SUBMENU},
         {"&Income and expense", 0, CMD(REPORT)},
-        {"&Graph", FL_CTRL + 'g', CMD(GRAPH)}, {0},
+        {"&Graph", FL_COMMAND + 'g', CMD(GRAPH)}, {0},
     {"&Window", 0, 0, 0, FL_SUBMENU},
         {"&Cascade", 0, CMD(110)},
         {"Close &all", 0, CMD(111)}, {0},
@@ -2666,8 +2687,8 @@ static Fl_Menu_Item MENU[] = {
             {"CDE / Motif", 0, CMD(140 + CDE), FL_MENU_RADIO},
             {0},
         {"Si&ze", 0, 0, 0, FL_SUBMENU},
-            {"&Larger", FL_CTRL + '+', CMD(170)},
-            {"&Smaller", FL_CTRL + '-', CMD(171), FL_MENU_DIVIDER},
+            {"&Larger", FL_COMMAND + '+', CMD(170)},
+            {"&Smaller", FL_COMMAND + '-', CMD(171), FL_MENU_DIVIDER},
             {"&Automatic", 0, CMD(160), FL_MENU_RADIO},
             {"100%", 0, CMD(161), FL_MENU_RADIO},
             {"125%", 0, CMD(162), FL_MENU_RADIO},
@@ -2763,6 +2784,9 @@ static void layout_root() {
 
 // What the desktop asks for, or else a guess from the number of pixels.
 static double automatic_zoom() {
+#ifdef __APPLE__
+    return 1;      // macOS makes everything larger by itself
+#else
     fl_open_display();
     const char *dpi = XGetDefault(fl_display, "Xft", "dpi");
     double z = dpi ? std::floor(atof(dpi) / 96 * 4 + .5) / 4 : 1;
@@ -2770,6 +2794,7 @@ static double automatic_zoom() {
     int x, y, w, h;
     Fl::screen_xywh(x, y, w, h, 0);
     return h >= 1800 ? 2 : h >= 1600 ? 1.75 : h >= 1400 ? 1.5 : h >= 1080 ? 1.25 : 1;
+#endif
 }
 static void use_zoom() {
     zoom = SIZES[size_id] ? SIZES[size_id] / 100.0 : automatic_zoom();
@@ -2824,7 +2849,7 @@ static void load_look() {
 
 // Text fields use some Ctrl keys themselves, so look for menu shortcuts first.
 static int dispatch(int e, Fl_Window *w) {
-    if (e == FL_KEYBOARD && Fl::event_state(FL_CTRL) && !Fl::modal()) {
+    if (e == FL_KEYBOARD && Fl::event_state(FL_COMMAND) && !Fl::modal()) {
         int key = Fl::event_key();      // plus is on different keys, with or without Shift
         if (key == '=' || key == '+' || key == FL_KP + '+') { step_size(1); return 1; }
         if (key == '-' || key == FL_KP + '-') { step_size(-1); return 1; }
