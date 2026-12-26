@@ -119,6 +119,8 @@ The chosen language, look and size are stored in `~/.config/buzunar`.
 
 An experiment: every look is drawn by code, from memory, without original artwork. The names belong to their owners; Buzunar is not connected with them.
 
-## Author
+## License
 
-Arvat Vladimir
+[MIT](LICENSE). You may use, change and share Buzunar, also in commercial work, if you keep the copyright notice. There is no warranty.
+
+Buzunar uses the [FLTK](https://www.fltk.org) library, which has its own license.
